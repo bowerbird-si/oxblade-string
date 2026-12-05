@@ -1,0 +1,878 @@
+[
+  {
+    "id": "db.render",
+    "php": "Hello {{ $name }}",
+    "rust": "Hello {{ name }}",
+    "data": {
+      "name": "Ada"
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "Hello {{ $name }}"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.render-merge",
+    "php": "{{ $word }}/{{ $extra }}",
+    "rust": "{{ word }}/{{ extra }}",
+    "data": {
+      "word": "data"
+    },
+    "setup": {
+      "merge_data": {
+        "word": "merge",
+        "extra": "merge only"
+      }
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "{{ $word }}/{{ $extra }}"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.field-argument",
+    "php": "excerpt",
+    "rust": "excerpt",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "default",
+        "excerpt": "excerpt"
+      },
+      "id": 7
+    },
+    "options": {
+      "content_field": "excerpt"
+    }
+  },
+  {
+    "id": "db.field-fluent",
+    "php": "selected",
+    "rust": "selected",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "default",
+        "excerpt": "argument",
+        "summary": "selected"
+      },
+      "id": 7
+    },
+    "options": {
+      "content_field": "excerpt",
+      "field": "summary"
+    }
+  },
+  {
+    "id": "db.with",
+    "php": "{{ $label }}/{{ $word }}",
+    "rust": "{{ label }}/{{ word }}",
+    "data": {
+      "label": "original"
+    },
+    "setup": {
+      "with": {
+        "label": "updated"
+      }
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "{{ $label }}/{{ $word }}"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.config.default-field-default",
+    "php": "default",
+    "rust": "default",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "default",
+        "excerpt": "other"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.config.default-field-configured",
+    "php": "configured",
+    "rust": "configured",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "default",
+        "excerpt": "configured"
+      },
+      "id": 7
+    },
+    "options": {
+      "model_default_field": "excerpt"
+    }
+  },
+  {
+    "id": "db.config.model-property",
+    "php": "alternate",
+    "rust": "alternate",
+    "data": {},
+    "setup": {
+      "operation": "model-property"
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "default",
+        "excerpt": "alternate"
+      },
+      "id": 7
+    },
+    "options": {
+      "field": "excerpt",
+      "model_property": "oracle_selected"
+    }
+  },
+  {
+    "id": "db.config.cache-off",
+    "php": "first",
+    "rust": "first",
+    "data": {},
+    "setup": {
+      "operation": "reuse",
+      "age": 10,
+      "second_php": "second",
+      "second_rust": "second",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "first"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": false
+    }
+  },
+  {
+    "id": "db.config.cache-on",
+    "php": "first",
+    "rust": "first",
+    "data": {},
+    "setup": {
+      "operation": "reuse",
+      "age": 10,
+      "second_php": "second",
+      "second_rust": "second",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "first"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": true
+    }
+  },
+  {
+    "id": "db.cache.key-ordinary",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "keyed"
+      },
+      "id": 7
+    },
+    "options": {
+      "content_field": "content"
+    }
+  },
+  {
+    "id": "db.cache.key-punctuation",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "News.Items-Archive",
+      "updated_at": null,
+      "fields": {
+        "Email.Body-EN": "keyed"
+      },
+      "id": "A-2.0"
+    },
+    "options": {
+      "content_field": "Email.Body-EN"
+    }
+  },
+  {
+    "id": "db.cache.key-other-id",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "News.Items-Archive",
+      "updated_at": null,
+      "fields": {
+        "Email.Body-EN": "keyed"
+      },
+      "id": 19
+    },
+    "options": {
+      "content_field": "Email.Body-EN"
+    }
+  },
+  {
+    "id": "db.cache.key-other-field",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "News.Items-Archive",
+      "updated_at": null,
+      "fields": {
+        "SUMMARY": "keyed"
+      },
+      "id": 19
+    },
+    "options": {
+      "content_field": "SUMMARY"
+    }
+  },
+  {
+    "id": "db.cache.key-missing-id",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "News.Items-Archive",
+      "updated_at": null,
+      "fields": {
+        "SUMMARY": "keyed"
+      }
+    },
+    "options": {
+      "content_field": "SUMMARY"
+    }
+  },
+  {
+    "id": "db.cache.expiry-older",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "age": 10,
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": "2020-01-01 00:00:00",
+      "fields": {
+        "content": "check"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": true
+    }
+  },
+  {
+    "id": "db.cache.expiry-newer",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "age": 10,
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": "2028-01-01 00:00:00",
+      "fields": {
+        "content": "check"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": true
+    }
+  },
+  {
+    "id": "db.cache.expiry-equal",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "age": 10,
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": "2026-12-04 09:59:50",
+      "fields": {
+        "content": "check"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": true
+    }
+  },
+  {
+    "id": "db.cache.expiry-missing-date",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "age": 10,
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "check"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": true
+    }
+  },
+  {
+    "id": "db.cache.expiry-invalid-date",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "age": 10
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": "not-a-date",
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {
+      "cache": true
+    },
+    "expect_error": true
+  },
+  {
+    "id": "db.compiler-copied-directive",
+    "php": "@oracleUpper('loud')",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "copy-directive"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "@oracleUpper('loud')"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.compiler-late-directive",
+    "php": "@oracleUpper('loud')",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "late-directive"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "@oracleUpper('loud')"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.compiler-copied-tags-extension",
+    "php": "ORIGINAL << $word >>",
+    "rust": null,
+    "data": {
+      "word": "<b>"
+    },
+    "setup": {
+      "operation": "copy-extension-tags"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "ORIGINAL << $word >>"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.compiler.compile-direct",
+    "php": "{{ $word }}",
+    "rust": "{{ word }}",
+    "data": {
+      "word": "compile"
+    },
+    "setup": {
+      "operation": "compile",
+      "observe": [
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "{{ $word }}"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.compiler.compile-null",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "compiler-null"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.engine",
+    "php": "<b>{{ $word }}</b>",
+    "rust": "<b>{{ word }}</b>",
+    "data": {
+      "word": "<x>"
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "<b>{{ $word }}</b>"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.provider",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "provider"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.provider.compiler",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "provider-compiler",
+      "observe": [
+        "compiled"
+      ]
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.provider.publishes",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "provider-publishes"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.provider.provides",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "provider-provides"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.facade",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "facade"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.array-access",
+    "php": "{{ $test ?? \"empty\" }}",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "array-access"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "{{ $test ?? \"empty\" }}"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.render-callback-wrap",
+    "php": "body",
+    "rust": "body",
+    "data": {},
+    "setup": {
+      "callback": "wrap"
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.render-callback-falsey",
+    "php": "body",
+    "rust": "body",
+    "data": {},
+    "setup": {
+      "callback": "falsey"
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.gather-data",
+    "php": "{{ $site }}",
+    "rust": "{{ site }}",
+    "data": {},
+    "setup": {
+      "operation": "gather-data",
+      "shared": {
+        "site": "shared"
+      }
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "{{ $site }}"
+      },
+      "id": 7
+    },
+    "options": {},
+    "expect_error": true
+  },
+  {
+    "id": "db.nest",
+    "php": "Before {{ $fragment }}",
+    "rust": "Before {!! fragment !!}",
+    "data": {},
+    "setup": {
+      "operation": "nest"
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "Before {{ $fragment }}"
+      },
+      "id": 7
+    },
+    "options": {},
+    "views": {
+      "fragment": "<b>nested</b>"
+    }
+  },
+  {
+    "id": "db.includes-include",
+    "php": "@include('row')",
+    "rust": "@include('row')",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "@include('row')"
+      },
+      "id": 7
+    },
+    "options": {},
+    "views": {
+      "row": "included"
+    },
+    "expect_error": true
+  },
+  {
+    "id": "db.includes-extends",
+    "php": "@extends('layout')@section('body')child@endsection",
+    "rust": "@extends('layout')@section('body')child@endsection",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "@extends('layout')@section('body')child@endsection"
+      },
+      "id": 7
+    },
+    "options": {},
+    "views": {
+      "layout": "@yield('body')"
+    },
+    "expect_error": true
+  },
+  {
+    "id": "db.missing-field",
+    "php": "",
+    "rust": "",
+    "data": {},
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "excerpt": "not used"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.field-type",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": [
+          "not",
+          "a",
+          "string"
+        ]
+      },
+      "id": 7
+    },
+    "options": {},
+    "expect_error": true
+  },
+  {
+    "id": "db.storage-directory-present",
+    "php": "body",
+    "rust": "body",
+    "data": {},
+    "setup": {
+      "operation": "storage-directory",
+      "observe": [
+        "compiled"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {}
+  },
+  {
+    "id": "db.storage-directory-missing",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "missing-directory"
+    },
+    "port": "untested",
+    "model": {
+      "table": "templates",
+      "updated_at": null,
+      "fields": {
+        "content": "body"
+      },
+      "id": 7
+    },
+    "options": {},
+    "expect_error": true
+  }
+]

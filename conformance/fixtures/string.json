@@ -1,0 +1,422 @@
+{
+    "generated_by": {
+        "generator": "conformance/php/generate.php",
+        "php": "8.4.27",
+        "packages": {
+            "brick/math": "1.0.0",
+            "carbonphp/carbon-doctrine-types": "3.2.1",
+            "dflydev/dot-access-data": "v3.0.3",
+            "doctrine/inflector": "2.1.1",
+            "doctrine/lexer": "3.0.3",
+            "dragonmantank/cron-expression": "v3.6.1",
+            "egulias/email-validator": "4.0.5",
+            "flynsarmy/db-blade-compiler": "v9.0.2",
+            "fruitcake/php-cors": "v1.4.0",
+            "graham-campbell/result-type": "v1.2.0",
+            "guzzlehttp/guzzle": "8.6.2",
+            "guzzlehttp/promises": "3.2.0",
+            "guzzlehttp/psr7": "3.6.0",
+            "guzzlehttp/uri-template": "v2.0.1",
+            "laravel/framework": "v13.45.0",
+            "laravel/prompts": "v0.3.28",
+            "laravel/serializable-closure": "v2.2.0",
+            "league/commonmark": "2.10.11",
+            "league/config": "v1.2.0",
+            "league/flysystem": "3.36.0",
+            "league/flysystem-local": "3.35.3",
+            "league/mime-type-detection": "1.17.0",
+            "league/uri": "7.10.1",
+            "league/uri-interfaces": "7.10.1",
+            "monolog/monolog": "3.13.0",
+            "nesbot/carbon": "3.15.2",
+            "nette/schema": "v1.4.0",
+            "nette/utils": "v4.1.6",
+            "nunomaduro/termwind": "v2.4.1",
+            "phpoption/phpoption": "1.10.0",
+            "psr/clock": "1.0.0",
+            "psr/container": "2.0.2",
+            "psr/event-dispatcher": "1.0.0",
+            "psr/http-client": "1.0.3",
+            "psr/http-factory": "1.1.0",
+            "psr/http-message": "2.0",
+            "psr/log": "3.0.2",
+            "psr/simple-cache": "3.0.0",
+            "ramsey/collection": "2.1.1",
+            "ramsey/uuid": "4.10.0",
+            "symfony/clock": "v8.2.0",
+            "symfony/console": "v8.2.0",
+            "symfony/css-selector": "v8.2.0",
+            "symfony/deprecation-contracts": "v3.8.1",
+            "symfony/error-handler": "v8.2.0",
+            "symfony/event-dispatcher": "v8.2.0",
+            "symfony/event-dispatcher-contracts": "v3.8.1",
+            "symfony/finder": "v8.2.0",
+            "symfony/http-foundation": "v8.2.0",
+            "symfony/http-kernel": "v8.2.0",
+            "symfony/mailer": "v8.2.0",
+            "symfony/mime": "v8.2.0",
+            "symfony/polyfill-ctype": "v1.37.0",
+            "symfony/polyfill-deepclone": "v1.44.1",
+            "symfony/polyfill-intl-grapheme": "v1.44.1",
+            "symfony/polyfill-intl-idn": "v1.43.0",
+            "symfony/polyfill-intl-normalizer": "v1.43.0",
+            "symfony/polyfill-mbstring": "v1.44.1",
+            "symfony/polyfill-php80": "v1.43.0",
+            "symfony/polyfill-php82": "v1.43.0",
+            "symfony/polyfill-php84": "v1.43.0",
+            "symfony/polyfill-php85": "v1.44.0",
+            "symfony/polyfill-php86": "v1.44.1",
+            "symfony/polyfill-time": "v1.42.0",
+            "symfony/process": "v8.2.0",
+            "symfony/routing": "v8.2.0",
+            "symfony/service-contracts": "v3.8.1",
+            "symfony/string": "v8.2.0",
+            "symfony/translation": "v8.2.0",
+            "symfony/translation-contracts": "v3.8.1",
+            "symfony/uid": "v8.2.0",
+            "symfony/var-dumper": "v8.2.0",
+            "tijsverkoyen/css-to-inline-styles": "v2.4.0",
+            "vlucas/phpdotenv": "v5.8.1",
+            "voku/portable-ascii": "2.1.1",
+            "wpb/string-blade-compiler": "6.0.3"
+        }
+    },
+    "cases": {
+        "string.render": {
+            "out": "Hello Ada",
+            "key": "0af37febdcd429be1ecac6a36f074490",
+            "name": "0af37febdcd429be1ecac6a36f074490",
+            "compiled": "7fef518c98dd791a40b53c9ab99f585ae321477a.php"
+        },
+        "string.options.cache-key": {
+            "out": "given",
+            "key": "custom.key",
+            "name": "b9f4c1cc743af7b09673ba380390d2f1",
+            "compiled": "876a6d33f4b2c1cd70c9176e766138fe154bbee1.php"
+        },
+        "string.options.cache-key-zero-template": {
+            "out": "0",
+            "key": "78c97d68dd7a50511e8566d6b43287eb",
+            "name": "cfcd208495d565ef66e7dff9f98764da",
+            "compiled": "eb1cf5a029b6d07a0c7ed22a4bbc00d7b6b12ecb.php"
+        },
+        "string.options.cache-key-empty": {
+            "out": "",
+            "key": "78c97d68dd7a50511e8566d6b43287eb",
+            "name": "d41d8cd98f00b204e9800998ecf8427e",
+            "compiled": "eb1cf5a029b6d07a0c7ed22a4bbc00d7b6b12ecb.php"
+        },
+        "string.options.ttl-fresh": {
+            "out": "A one",
+            "key": "same",
+            "compiled": "ff3390557335ba88d37755e41514beb03bc499ec.php",
+            "effective_ttl": 1000,
+            "first": "A one",
+            "expired": {
+                "before_second": false
+            }
+        },
+        "string.options.ttl-expired": {
+            "out": "B one",
+            "key": "same",
+            "compiled": "ff3390557335ba88d37755e41514beb03bc499ec.php",
+            "effective_ttl": 1000,
+            "first": "A one",
+            "expired": {
+                "before_second": true
+            }
+        },
+        "string.options.ttl-zero": {
+            "out": "B one",
+            "key": "same",
+            "compiled": "ff3390557335ba88d37755e41514beb03bc499ec.php",
+            "effective_ttl": 0,
+            "first": "A one",
+            "expired": {
+                "before_second": true
+            }
+        },
+        "string.options.ttl-nonnumeric": {
+            "out": "fallback",
+            "effective_ttl": 300
+        },
+        "string.options.ttl-numeric-string": {
+            "out": "number",
+            "effective_ttl": "25"
+        },
+        "string.options.ref-key": {
+            "out": "REF",
+            "key": "727e346d3e645e255bb1d17bde1e3256",
+            "compiled": "75ef065fba91fc59204440b0a656a6b2bd320fce.php",
+            "compiled_source": "REF<?php /**PATH ExampleController::render ENDPATH**/ ?>"
+        },
+        "string.config.cache-timeout-default": {
+            "out": "TTL",
+            "effective_ttl": 300
+        },
+        "string.config.cache-timeout-env": {
+            "out": "TTL",
+            "effective_ttl": "45"
+        },
+        "string.config.cache-timeout-null": {
+            "out": "TTL",
+            "effective_ttl": 0
+        },
+        "string.config.autoload-directives-default": {
+            "out": "@oracleUpper('loud')",
+            "autoload": false
+        },
+        "string.config.autoload-directives-enabled": {
+            "error": {
+                "class": "Illuminate\\Contracts\\Container\\BindingResolutionException",
+                "message": "Target class [stringblade.compiler] does not exist."
+            }
+        },
+        "string.data.merge": {
+            "out": "data kept"
+        },
+        "string.data.shared": {
+            "out": "shared data"
+        },
+        "string.data.renderables": {
+            "out": "&lt;b&gt;Card&lt;/b&gt;"
+        },
+        "string.view.with": {
+            "out": "array/fluent"
+        },
+        "string.view.array-access": {
+            "out": "empty",
+            "array_access": "set/removed"
+        },
+        "string.view.name-nonempty": {
+            "out": "Body",
+            "key": "ac101b32dda4448cf13a93fe283dddd8",
+            "compiled": "d5a549c092822457b6e2812f6cddf364b93c13d0.php",
+            "name": "ac101b32dda4448cf13a93fe283dddd8",
+            "template": "Body"
+        },
+        "string.view.name-empty": {
+            "out": "",
+            "key": "78c97d68dd7a50511e8566d6b43287eb",
+            "compiled": "eb1cf5a029b6d07a0c7ed22a4bbc00d7b6b12ecb.php",
+            "name": "d41d8cd98f00b204e9800998ecf8427e",
+            "template": ""
+        },
+        "string.view.name-omitted": {
+            "out": "",
+            "key": "78c97d68dd7a50511e8566d6b43287eb",
+            "compiled": "eb1cf5a029b6d07a0c7ed22a4bbc00d7b6b12ecb.php",
+            "name": "d41d8cd98f00b204e9800998ecf8427e",
+            "template": ""
+        },
+        "string.view.name-null": {
+            "out": "",
+            "key": "78c97d68dd7a50511e8566d6b43287eb",
+            "compiled": "eb1cf5a029b6d07a0c7ed22a4bbc00d7b6b12ecb.php",
+            "name": "StringViewTemplate",
+            "template": null
+        },
+        "string.view.get-data": {
+            "out": "data",
+            "view_data": {
+                "extra": "merge",
+                "word": "data"
+            }
+        },
+        "string.view.magic-call": {
+            "error": {
+                "class": "BadMethodCallException",
+                "message": "Method Wpb\\String_Blade_Compiler\\StringView::unknownOracleMethod does not exist."
+            }
+        },
+        "string.view.to-string": {
+            "out": "Hello string"
+        },
+        "string.composers": {
+            "out": "created composed",
+            "name": "47a2314fee07cb75e2e72c2ba12ba968"
+        },
+        "string.composers-null-template": {
+            "out": "",
+            "name": "StringViewTemplate"
+        },
+        "string.includes": {
+            "out": "<main>Title[A]</main>"
+        },
+        "string.finder-namespaces-resolved-factory": {
+            "error": {
+                "class": "InvalidArgumentException",
+                "message": "Engine [stringblade] not found."
+            }
+        },
+        "string.finder-namespaces-recreated-factory": {
+            "error": {
+                "class": "Illuminate\\View\\ViewException",
+                "message": "No hint path defined for [pkg]. (View: )"
+            }
+        },
+        "string.finder-namespaces-after-registration": {
+            "out": "Namespaced"
+        },
+        "string.custom-directives": {
+            "out": "LOUD"
+        },
+        "string.custom-conditions-string-only": {
+            "error": {
+                "class": "Illuminate\\View\\ViewException",
+                "message": "Undefined array key \"oracleOpen\" (View: )"
+            }
+        },
+        "string.custom-conditions-both": {
+            "out": "open "
+        },
+        "string.custom-components": {
+            "out": "<b>Text</b>"
+        },
+        "string.compiler.extend": {
+            "out": "ORACLE_EXTENDED"
+        },
+        "string.helpers": {
+            "out": "LOUD"
+        },
+        "string.force-recompile": {
+            "out": "second",
+            "key": "same",
+            "compiled": "ff3390557335ba88d37755e41514beb03bc499ec.php",
+            "first": "first",
+            "expired": {
+                "before_second": true
+            }
+        },
+        "string.compiler.compile-string": {
+            "out": "Hi <?php echo e($word); ?>"
+        },
+        "string.compiler.compile": {
+            "out": "<?php echo \"tail\"; ?>",
+            "key": "49e74c165b62ff56012e25a31dc5c924",
+            "compiled": "b67546f8348bde04bb5d9bb62d94372cba7e9681.php",
+            "compiler_path": "49e74c165b62ff56012e25a31dc5c924"
+        },
+        "string.compiler.set-view-data": {
+            "out": "Hi <?php echo e($word); ?>",
+            "key": "3cf17e72f1895749daa11bac7fd2a602",
+            "compiled": "856dbf7f06c9467ae308dc2cda416c2884328548.php",
+            "compiler_path": "3cf17e72f1895749daa11bac7fd2a602"
+        },
+        "string.compiler.path-explicit": {
+            "out": "logical-key",
+            "key": "logical-key",
+            "compiled": "6e293b248ce4801e6d11fda04dca04f49f540842.php"
+        },
+        "string.compiler.path-random": {
+            "out": "{\"key_length\":40,\"same_path\":true,\"path_uses_key\":true}"
+        },
+        "string.compiler.is-expired-missing": {
+            "out": "check",
+            "key": "0ba4439ee9a46d9d9f14c60f88f45f87",
+            "compiled": "309c5db575241e1bc8f03984aadf5842975f0c25.php",
+            "expired": {
+                "checked": true
+            }
+        },
+        "string.compiler.is-expired-zero": {
+            "out": "check",
+            "key": "0ba4439ee9a46d9d9f14c60f88f45f87",
+            "compiled": "309c5db575241e1bc8f03984aadf5842975f0c25.php",
+            "expired": {
+                "checked": true
+            }
+        },
+        "string.compiler.is-expired-forced": {
+            "out": "check",
+            "key": "0ba4439ee9a46d9d9f14c60f88f45f87",
+            "compiled": "309c5db575241e1bc8f03984aadf5842975f0c25.php",
+            "expired": {
+                "checked": true
+            }
+        },
+        "string.compiler.is-expired-fresh": {
+            "out": "check",
+            "key": "0ba4439ee9a46d9d9f14c60f88f45f87",
+            "compiled": "309c5db575241e1bc8f03984aadf5842975f0c25.php",
+            "expired": {
+                "checked": false
+            }
+        },
+        "string.compiler.is-expired-old": {
+            "out": "check",
+            "key": "0ba4439ee9a46d9d9f14c60f88f45f87",
+            "compiled": "309c5db575241e1bc8f03984aadf5842975f0c25.php",
+            "expired": {
+                "checked": true
+            }
+        },
+        "string.compiler.is-expired-compiler-default": {
+            "out": "check",
+            "key": "0ba4439ee9a46d9d9f14c60f88f45f87",
+            "compiled": "309c5db575241e1bc8f03984aadf5842975f0c25.php",
+            "expired": {
+                "checked": true
+            },
+            "effective_ttl": 0
+        },
+        "string.compiler.echo-format": {
+            "out": "<B>",
+            "has_set_content_tags_escaped": false
+        },
+        "string.compiler.custom-tags": {
+            "out": "&lt;b&gt;|<b>|&lt;b&gt;"
+        },
+        "string.engine.get": {
+            "out": "engine"
+        },
+        "string.engine.delete-after-render": {
+            "out": "still cached",
+            "compiled": "14c72160a3246df15eb762d82454917c41366b01.php",
+            "flag": true,
+            "compiled_still_exists": true
+        },
+        "string.provider": {
+            "out": "registered"
+        },
+        "string.provider.bindings": {
+            "out": "[\"Wpb\\\\String_Blade_Compiler\\\\Factory\",\"Illuminate\\\\View\\\\FileViewFinder\",\"Illuminate\\\\View\\\\Compilers\\\\BladeCompiler\",\"Illuminate\\\\View\\\\Engines\\\\EngineResolver\",\"Wpb\\\\String_Blade_Compiler\\\\Compilers\\\\StringBladeCompiler\"]"
+        },
+        "string.provider.engine-resolver-resolved": {
+            "out": "Wpb\\String_Blade_Compiler\\Engines\\CompilerEngine"
+        },
+        "string.provider.engine-resolver-missing": {
+            "error": {
+                "class": "InvalidArgumentException",
+                "message": "Engine [nope] not found."
+            }
+        },
+        "string.provider.provides": {
+            "out": "[\"Wpb\\\\String_Blade_Compiler\\\\StringBlade\",\"view\",\"Wpb\\\\String_Blade_Compiler\\\\ViewFactory\"]"
+        },
+        "string.file-compiler.force-binding": {
+            "error": {
+                "class": "Error",
+                "message": "Call to undefined method Illuminate\\View\\Compilers\\BladeCompiler::setForceTemplateRecompile()"
+            },
+            "compiler": "Illuminate\\View\\Compilers\\BladeCompiler"
+        },
+        "string.file-compiler.force-direct": {
+            "out": "file view",
+            "compiler": "Wpb\\String_Blade_Compiler\\Compilers\\BladeCompiler",
+            "expired": {
+                "fresh": false,
+                "forced": true
+            }
+        },
+        "string.facade": {
+            "error": {
+                "class": "TypeError",
+                "message": "Cannot access offset of type Wpb\\String_Blade_Compiler\\Compilers\\StringBladeCompiler in isset or empty"
+            }
+        },
+        "string.is-timestamp": {
+            "out": "[true,false]"
+        }
+    }
+}

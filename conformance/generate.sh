@@ -1,7 +1,6 @@
 #!/usr/bin/env sh
-# Regenerates conformance/fixtures from wpb/string-blade-compiler itself. Run through `scripts/kit parity
-# regenerate`, which uses the PHP image pinned in parity.toml.
+# Run through scripts/kit parity regenerate, which selects the pinned PHP image.
 set -eu
 cd "$(dirname "$0")/php"
-composer install --no-interaction --no-progress --quiet
+composer install --no-interaction --no-progress --prefer-dist --quiet
 php generate.php

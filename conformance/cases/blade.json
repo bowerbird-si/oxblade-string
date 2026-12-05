@@ -1,0 +1,491 @@
+[
+  {
+    "id": "blade.echo-escaped",
+    "php": "{{ $label }}",
+    "rust": "{{ label }}",
+    "data": {
+      "label": "<b>\"x\"&</b>"
+    }
+  },
+  {
+    "id": "blade.echo-raw",
+    "php": "{!! $label !!}",
+    "rust": "{!! label !!}",
+    "data": {
+      "label": "<b>x</b>"
+    }
+  },
+  {
+    "id": "blade.echo-legacy",
+    "php": "{{{ $label }}}",
+    "rust": "{{{ label }}}",
+    "data": {
+      "label": "<b>x</b>"
+    }
+  },
+  {
+    "id": "blade.comments-verbatim",
+    "php": "A{{-- hidden --}}@verbatim{{ untouched }}@endverbatim|@{{ client }}|B",
+    "rust": "A{{-- hidden --}}@verbatim{{ untouched }}@endverbatim|@{{ client }}|B",
+    "data": {}
+  },
+  {
+    "id": "blade.conditionals-if",
+    "php": "@if($n === 1)one @elseif($n === 2)two @else other @endif",
+    "rust": "@if(n == 1)one @elseif(n == 2)two @else other @endif",
+    "data": {
+      "n": 1
+    }
+  },
+  {
+    "id": "blade.conditionals-elseif",
+    "php": "@if($n === 1)one @elseif($n === 2)two @else other @endif",
+    "rust": "@if(n == 1)one @elseif(n == 2)two @else other @endif",
+    "data": {
+      "n": 2
+    }
+  },
+  {
+    "id": "blade.conditionals-else",
+    "php": "@if($n === 1)one @elseif($n === 2)two @else other @endif",
+    "rust": "@if(n == 1)one @elseif(n == 2)two @else other @endif",
+    "data": {
+      "n": 3
+    }
+  },
+  {
+    "id": "blade.conditionals-unless-isset-empty",
+    "php": "@unless($hidden)visible @endunless @isset($label){{ $label }}@endisset @empty($items)empty @endempty",
+    "rust": "@unless(hidden)visible @endunless @isset(label){{ label }}@endisset @empty(items)empty @endempty",
+    "data": {
+      "hidden": false,
+      "label": "set",
+      "items": []
+    }
+  },
+  {
+    "id": "blade.loops-for",
+    "php": "@for($i = 1; $i <= 3; $i++)[{{ $i }}]@endfor",
+    "rust": "@for(i in 1..=3)[{{ i }}]@endfor",
+    "data": {}
+  },
+  {
+    "id": "blade.loops-foreach",
+    "php": "@foreach($items as $item){{ $loop->iteration }}={{ $item }};@endforeach",
+    "rust": "@foreach(item in items){{ loop.iteration }}={{ item }};@endforeach",
+    "data": {
+      "items": [
+        "A",
+        "B"
+      ]
+    }
+  },
+  {
+    "id": "blade.loops-forelse-populated",
+    "php": "@forelse($items as $item)[{{ $item }}]@empty no items @endforelse",
+    "rust": "@forelse(item in items)[{{ item }}]@empty no items @endforelse",
+    "data": {
+      "items": [
+        "A"
+      ]
+    }
+  },
+  {
+    "id": "blade.loops-forelse-empty",
+    "php": "@forelse($items as $item)[{{ $item }}]@empty no items @endforelse",
+    "rust": "@forelse(item in items)[{{ item }}]@empty no items @endforelse",
+    "data": {
+      "items": []
+    }
+  },
+  {
+    "id": "blade.loops-while",
+    "php": "@php($n = 2)@while($n > 0){{ $n }}@php($n--)@endwhile",
+    "rust": "@let(mut n = 2)@while(n > 0){{ n }}@code(n -= 1)@endwhile",
+    "data": {}
+  },
+  {
+    "id": "blade.loops-break-continue",
+    "php": "@foreach($items as $item)@continue($item === 2)@break($item > 3){{ $item }}@endforeach",
+    "rust": "@foreach(item in items)@continue(item == 2)@break(item > 3){{ item }}@endforeach",
+    "data": {
+      "items": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  },
+  {
+    "id": "blade.loops-unset",
+    "php": "@unset($word){{ $word ?? \"gone\" }}",
+    "rust": "@unset(word){{ word ?? \"gone\" }}",
+    "data": {
+      "word": "here"
+    }
+  },
+  {
+    "id": "blade.switch-case",
+    "php": "@switch($n)@case(1)one @break @case(2)two @case(3)three @break @default other @endswitch",
+    "rust": "@switch(n)@case(1)one @break @case(2)two @case(3)three @break @default other @endswitch",
+    "data": {
+      "n": 1
+    }
+  },
+  {
+    "id": "blade.switch-default",
+    "php": "@switch($n)@case(1)one @break @case(2)two @case(3)three @break @default other @endswitch",
+    "rust": "@switch(n)@case(1)one @break @case(2)two @case(3)three @break @default other @endswitch",
+    "data": {
+      "n": 4
+    }
+  },
+  {
+    "id": "blade.switch-fallthrough",
+    "php": "@switch($n)@case(1)one @break @case(2)two @case(3)three @break @default other @endswitch",
+    "rust": "@switch(n)@case(1)one @break @case(2)two @case(3)three @break @default other @endswitch",
+    "data": {
+      "n": 2
+    }
+  },
+  {
+    "id": "blade.sections-layout-parent",
+    "php": "@extends('layout')@section('body')@parent + Child @endsection",
+    "rust": "@extends('layout')@section('body')@parent + Child @endsection",
+    "data": {},
+    "views": {
+      "layout": "@section('body')Base @show | @yield('body')"
+    }
+  },
+  {
+    "id": "blade.sections-show-yield-has",
+    "php": "@section('body')BODY @show | @hasSection('body')@yield('body')@endif",
+    "rust": "@section('body')BODY @show | @hasSection('body')@yield('body')@endif",
+    "data": {}
+  },
+  {
+    "id": "blade.sections-append",
+    "php": "@section('body')One @stop @section('body')Two @append @yield('body')",
+    "rust": "@section('body')One @stop @section('body')Two @append @yield('body')",
+    "data": {}
+  },
+  {
+    "id": "blade.sections-overwrite",
+    "php": "@section('body')One @stop @section('body')Two @overwrite @yield('body')",
+    "rust": "@section('body')One @stop @section('body')Two @overwrite @yield('body')",
+    "data": {}
+  },
+  {
+    "id": "blade.stacks",
+    "php": "@push('s')B @endpush @prepend('s')A @endprepend @once @push('s')C @endpush @endonce @stack('s')",
+    "rust": "@push('s')B @endpush @prepend('s')A @endprepend @once @push('s')C @endpush @endonce @stack('s')",
+    "data": {}
+  },
+  {
+    "id": "blade.stacks-once-loop",
+    "php": "@foreach($items as $item)@once @push('s')once @endpush @endonce @endforeach @stack('s')",
+    "rust": "@foreach(item in items)@once @push('s')once @endpush @endonce @endforeach @stack('s')",
+    "data": {
+      "items": [
+        1,
+        2
+      ]
+    }
+  },
+  {
+    "id": "blade.includes-include",
+    "php": "@include('row', ['label' => 'child'])",
+    "rust": "@include('row', {label: 'child'})",
+    "data": {
+      "label": "parent",
+      "show": true
+    },
+    "views": {
+      "row": "[{{ $label }}]"
+    },
+    "rust_views": {
+      "row": "[{{ label }}]"
+    }
+  },
+  {
+    "id": "blade.includes-if",
+    "php": "@includeIf('nope')@includeIf('row')",
+    "rust": "@includeIf('nope')@includeIf('row')",
+    "data": {
+      "label": "parent",
+      "show": true
+    },
+    "views": {
+      "row": "[{{ $label }}]"
+    },
+    "rust_views": {
+      "row": "[{{ label }}]"
+    }
+  },
+  {
+    "id": "blade.includes-when",
+    "php": "@includeWhen($show, 'row')@includeWhen(false, 'nope')",
+    "rust": "@includeWhen(show, 'row')@includeWhen(false, 'nope')",
+    "data": {
+      "label": "parent",
+      "show": true
+    },
+    "views": {
+      "row": "[{{ $label }}]"
+    },
+    "rust_views": {
+      "row": "[{{ label }}]"
+    }
+  },
+  {
+    "id": "blade.includes-unless",
+    "php": "@includeUnless($show, 'nope')@includeUnless(false, 'row')",
+    "rust": "@includeUnless(show, 'nope')@includeUnless(false, 'row')",
+    "data": {
+      "label": "parent",
+      "show": true
+    },
+    "views": {
+      "row": "[{{ $label }}]"
+    },
+    "rust_views": {
+      "row": "[{{ label }}]"
+    }
+  },
+  {
+    "id": "blade.includes-first",
+    "php": "@includeFirst(['nope', 'row'])",
+    "rust": "@includeFirst(['nope', 'row'])",
+    "data": {
+      "label": "parent",
+      "show": true
+    },
+    "views": {
+      "row": "[{{ $label }}]"
+    },
+    "rust_views": {
+      "row": "[{{ label }}]"
+    }
+  },
+  {
+    "id": "blade.includes-each",
+    "php": "@each('item', $items, 'item', 'empty')",
+    "rust": "@each('item', items, 'item', 'empty')",
+    "data": {
+      "items": [
+        "A",
+        "B"
+      ]
+    },
+    "views": {
+      "item": "[{{ $item }}]",
+      "empty": "none"
+    },
+    "rust_views": {
+      "item": "[{{ item }}]",
+      "empty": "none"
+    }
+  },
+  {
+    "id": "blade.includes-each-empty",
+    "php": "@each('item', $items, 'item', 'empty')",
+    "rust": "@each('item', items, 'item', 'empty')",
+    "data": {
+      "items": []
+    },
+    "views": {
+      "item": "[{{ $item }}]",
+      "empty": "none"
+    },
+    "rust_views": {
+      "item": "[{{ item }}]",
+      "empty": "none"
+    }
+  },
+  {
+    "id": "blade.php-blocks-directive",
+    "php": "@php echo \"php\"; @endphp",
+    "rust": null,
+    "data": {},
+    "port": "untested"
+  },
+  {
+    "id": "blade.php-blocks-tag",
+    "php": "<?php echo \"php\"; ?>",
+    "rust": null,
+    "data": {},
+    "port": "untested"
+  },
+  {
+    "id": "blade.helpers-forms",
+    "php": "@csrf|@method('PATCH')",
+    "rust": "@csrf|@method('PATCH')",
+    "data": {},
+    "setup": {
+      "session_token": "fixed-oracle-token"
+    }
+  },
+  {
+    "id": "blade.helpers-auth-can-env",
+    "php": "@auth member @endauth @guest guest @endguest @can('edit')edit @endcan @env('production')prod @endenv",
+    "rust": "@auth member @endauth @guest guest @endguest @can('edit')edit @endcan @env('production')prod @endenv",
+    "data": {},
+    "setup": {
+      "user": {
+        "id": 7
+      },
+      "abilities": {
+        "edit": true
+      }
+    }
+  },
+  {
+    "id": "blade.helpers-guest",
+    "php": "@auth member @endauth @guest guest @endguest",
+    "rust": "@auth member @endauth @guest guest @endguest",
+    "data": {}
+  },
+  {
+    "id": "blade.helpers-error",
+    "php": "@error('email'){{ $message }}@enderror",
+    "rust": "@error('email'){{ message }}@enderror",
+    "data": {},
+    "setup": {
+      "errors": {
+        "email": [
+          "Invalid email"
+        ]
+      }
+    }
+  },
+  {
+    "id": "blade.helpers-translation",
+    "php": "@lang('oracle.welcome')",
+    "rust": "@lang('oracle.welcome')",
+    "data": {},
+    "setup": {
+      "translations": {
+        "oracle.welcome": "Welcome"
+      }
+    }
+  },
+  {
+    "id": "blade.json-js",
+    "php": "@json($value)|@js($value)",
+    "rust": "@json(value)|@js(value)",
+    "data": {
+      "value": [
+        "<x>",
+        "a'b"
+      ]
+    }
+  },
+  {
+    "id": "blade.components-directive-slot",
+    "php": "@component('card', ['title' => 'Hi'])@slot('footer')End @endslot Body @endcomponent",
+    "rust": "@component('card', {title: 'Hi'})@slot('footer')End @endslot Body @endcomponent",
+    "data": {},
+    "views": {
+      "card": "<b>{{ $title }}</b>{{ $slot }}|{{ $footer }}"
+    },
+    "rust_views": {
+      "card": "<b>{{ title }}</b>{{ slot }}|{{ footer }}"
+    }
+  },
+  {
+    "id": "blade.components-anonymous-props",
+    "php": "<x-card title=\"Hi\"><x-slot:footer>End </x-slot:footer> Body</x-card>",
+    "rust": "<x-card title=\"Hi\"><x-slot:footer>End </x-slot:footer> Body</x-card>",
+    "data": {},
+    "views": {
+      "components.card": "@props(['title' => 'Default'])<b>{{ $title }}</b>{{ $slot }}|{{ $footer }}"
+    },
+    "rust_views": {
+      "components.card": "@props(title: String = 'Default')<b>{{ title }}</b>{{ slot }}|{{ footer }}"
+    }
+  },
+  {
+    "id": "blade.class-style-attributes",
+    "php": "<input @class(['base', 'active' => $yes]) @style(['display: block', 'color: red' => $yes]) @checked($yes) @selected($no) @disabled($yes) @readonly($no) @required($yes)>",
+    "rust": "<input @class(['base', 'active' => yes]) @style(['display: block', 'color: red' => yes]) @checked(yes) @selected(no) @disabled(yes) @readonly(no) @required(yes)>",
+    "data": {
+      "yes": true,
+      "no": false
+    }
+  },
+  {
+    "id": "blade.debug-dump",
+    "php": "A @dump(42) B",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "dump": true
+    },
+    "port": "untested"
+  },
+  {
+    "id": "blade.debug-dd",
+    "php": "A @dd(42) B",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "dump": true,
+      "expect_exit": 1
+    },
+    "port": "untested"
+  },
+  {
+    "id": "blade.debug-inactive",
+    "php": "@if(false)@dump(42)@dd(42) @endif Live branch",
+    "rust": "@if(false)@dump(42)@dd(42) @endif Live branch",
+    "data": {}
+  },
+  {
+    "id": "blade.errors-missing-variable",
+    "php": "{{ $missing }}",
+    "rust": "{{ missing }}",
+    "data": {},
+    "expect_error": true
+  },
+  {
+    "id": "blade.errors-missing-function",
+    "php": "{{ oracle_does_not_exist() }}",
+    "rust": null,
+    "data": {},
+    "port": "untested",
+    "expect_error": true
+  },
+  {
+    "id": "blade.errors-missing-view",
+    "php": "@include('nope')",
+    "rust": "@include('nope')",
+    "data": {},
+    "expect_error": true
+  },
+  {
+    "id": "blade.errors-unbalanced-echo",
+    "php": "{{ $name }",
+    "rust": "{{ $name }",
+    "data": {
+      "name": "Ada"
+    }
+  },
+  {
+    "id": "blade.errors-unterminated-if",
+    "php": "@if(true) unclosed",
+    "rust": "@if(true) unclosed",
+    "data": {},
+    "expect_error": true
+  },
+  {
+    "id": "blade.expressions",
+    "php": "{{ ($a + $b) * 2 }}",
+    "rust": "{{ (a + b) * 2 }}",
+    "data": {
+      "a": 2,
+      "b": 3
+    }
+  }
+]
