@@ -1,0 +1,13 @@
+{
+    "name": "bowerbird-si/oxblade-string-conformance",
+    "description": "The PHP oracle for oxblade-string's conformance fixtures.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "wpb/string-blade-compiler": "6.0.3"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
