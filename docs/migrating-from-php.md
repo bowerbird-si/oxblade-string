@@ -1,6 +1,73 @@
 # Migrating from PHP
 
-This page lists each wpb/string-blade-compiler call and its Rust equivalent, for code moving from PHP.
+Each call of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler`, and its equivalent
+here. Templates change too: oxblade expressions are Rust-style.
+
+## Templates
+
+| PHP | oxblade |
+| --- | --- |
+| `{{ $name }}` | `{{ name }}` |
+| `{{{ $name }}}` | `{{{ name }}}` |
+| `{!! $html !!}` | `{!! html !!}`, for a field declared with `render_with_markup` |
+| `@if ($a === 1)` | `@if(a == 1)` |
+| `@foreach ($items as $item)` | `@foreach(item in items)` |
+| `@foreach ($items as $key => $item)` | `@foreach((key, item) in items)` |
+| `@for ($i = 0; $i < 3; $i++)` | `@for(i in 0..3)` |
+| `@while ($n > 0)` … `@endphp` | `@let(mut n = 2)` and `@code(n -= 1)` |
+| `{{ strtoupper($name) }}` | `{{ name.upper() }}` |
+| `{{ $loop->iteration }}` | `{{ loop.iteration }}` |
+| `@include('view', ['a' => 1])` | `@include('view', { a: 1 })` |
+| `@php … @endphp`, `<?php … ?>` | none: a compile error |
+
+An `@` right after a word character is literal text, in PHP's Blade as in oxblade: write
+`x @endsection`, not `x@endsection`.
+
+## wpb/string-blade-compiler
 
 | PHP | Rust |
 | --- | --- |
+| `view(['template' => $blade], $data)->render()` | `blade.render_str($blade, &data)` |
+| `view(['template' => $blade, …], $data)->render()` | `blade.render(&StringTemplate::new($blade)…, &data)` |
+| `['cache_key' => $key]` | `StringTemplate::with_cache_key($key)` |
+| `['secondsTemplateCacheExpires' => $n]` | `StringTemplate::with_expires_after(Duration::from_secs($n))` |
+| `['templateRefKey' => $ref]` | `StringTemplate::with_ref_key($ref)` |
+| `config('blade.secondsTemplateCacheExpires')` | `CacheOptions::with_default_expires` |
+| `STRING_BLADE_CACHE_TIMEOUT` | `CacheOptions::with_default_expires`, or `STRING_BLADE_CACHE_TIMEOUT` with the Laravel provider |
+| `STRING_BLADE_AUTOLOAD` | none: register the directive on the engine, `StringBladeBuilder::directive` |
+| `StringBlade::directive($name, $handler)` | `StringBladeBuilder::directive($name, $template)` or `directive_fn` |
+| `StringBlade::if($name, $handler)` | `StringBladeBuilder::condition` |
+| `StringBlade::extend($callback)` | `StringBladeBuilder::extend`, with oxblade's `prepare_source` or `precompiler` |
+| `StringBlade::setForceTemplateRecompile(true)` | `blade.set_force_recompile(true)` |
+| `View::share('key', $value)` | add the value to the data of each render |
+| `$view->with('key', $value)`, `withKey($value)` | add the value to the data |
+| `view(['template' => …], $data, $mergeData)` | merge the data before the call |
+| `StringBlade::setContentTags('[[]', ']]')` and the other tag setters | none: the delimiters are fixed |
+| `StringView::getName()` | `StringTemplate::name()` |
+| `StringView::is_timestamp($value)` | none |
+
+## flynsarmy/db-blade-compiler
+
+| PHP | Rust |
+| --- | --- |
+| `DbView::make($model, $data)->render()` | `blade.render_db(&model, &data)` |
+| `DbView::make($model, $data, [], 'excerpt')->render()` | `blade.render_db_field(&model, "excerpt", &data)` |
+| `DbView::make($model)->field('excerpt')->render()` | `blade.render_db_field(&model, "excerpt", &data)` |
+| `config('db-blade-compiler.model_default_field')` | `DbOptions::with_default_field` |
+| `config('db-blade-compiler.cache')` | `DbOptions::with_cache` |
+| `config('db-blade-compiler.model_property')` | none: the field is an argument |
+| `$compiler->getCompiledPath($model)` | `db_cache_key($table, $field, $id)` |
+| `$view->nest('key', 'view', $data)` | render the view first and declare its markup with `render_with_markup` |
+| `$view->render(fn ($view, $html) => …)` | use the returned string |
+
+A model implements `DbTemplate`: see [Database templates](database-views.md).
+
+## Service providers
+
+| PHP | Rust |
+| --- | --- |
+| `StringBladeServiceProvider` | `StringBladeServiceProvider` with the `laravel` feature |
+| `DbBladeCompilerServiceProvider` | the same provider, with `StringBladeConfig::with_db` |
+| `StringBlade` facade, `DbView` facade | resolve `StringBlade<FilesystemLoader>` from the container |
+
+See [Laravel](laravel.md).

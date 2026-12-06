@@ -1,7 +1,7 @@
 oxblade-string
 Copyright (c) 2026 Bowerbird SI. MIT License (see LICENSE).
 
-This software reproduces the behaviour of, and includes code translated from, the following project.
+This software reproduces the behaviour of, and includes code translated from, the following projects.
 That code remains under the project's licence, whose notice follows.
 
 --------------------------------------------------------------------------------
@@ -29,3 +29,12 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+flynsarmy/db-blade-compiler v9.0.2
+https://github.com/Flynsarmy/laravel-db-blade-compiler
+Licence: MIT
+
+The project ships no licence file. Its composer.json declares "license": "MIT", and its
+README says: "db-blade-compiler is open-sourced software licensed under the MIT license"
+(http://opensource.org/licenses/MIT).

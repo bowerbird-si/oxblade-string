@@ -1,6 +1,6 @@
 [package]
 name = "oxblade-string"
-description = "Rust port of wpb/string-blade-compiler and flynsarmy/db-blade-compiler: render Blade templates held in strings and model fields with oxblade."
+description = "Rust port of wpb/string-blade-compiler: render Blade templates held in strings and in model fields (flynsarmy/db-blade-compiler) with oxblade."
 documentation = "https://docs.rs/oxblade-string"
 readme = "README.md"
 keywords = ["blade", "oxblade", "laravel", "string-blade-compiler", "db-blade-compiler"]

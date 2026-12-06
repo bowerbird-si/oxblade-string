@@ -20,3 +20,8 @@ wildcards = "deny"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = []
+
+# Unicode character data used by the template engine through comrak.
+[[licenses.exceptions]]
+crate = "finl_unicode"
+allow = ["Unicode-DFS-2016"]
