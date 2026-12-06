@@ -427,3 +427,116 @@ mod tests {
         assert!(cache.program("none").is_none());
     }
 }
+
+/// The reuse rules against the decisions PHP made for the same situations, as the oracle
+/// recorded them in the conformance fixtures.
+#[cfg(test)]
+mod php_facts {
+    use super::*;
+    use serde_json::Value as Json;
+
+    fn conformance(group: &str) -> (Vec<Json>, Json) {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance");
+        let cases: Vec<Json> =
+            serde_json::from_str(&std::fs::read_to_string(format!("{root}/cases/{group}.json")).unwrap())
+                .unwrap();
+        let fixtures: Json =
+            serde_json::from_str(&std::fs::read_to_string(format!("{root}/fixtures/{group}.json")).unwrap())
+                .unwrap();
+        (cases, fixtures["cases"].clone())
+    }
+
+    fn case<'a>(cases: &'a [Json], fixtures: &'a Json, id: &str) -> (&'a Json, &'a Json) {
+        let case = cases.iter().find(|case| case["id"] == id).unwrap();
+        (case, &fixtures[id])
+    }
+
+    /// The oracle's frozen clock: 2026-12-04 10:00:00 UTC.
+    const NOW: u64 = 1_796_378_400;
+
+    #[test]
+    fn string_expiry_decisions_match_php() {
+        let (cases, fixtures) = conformance("string");
+        for id in [
+            "string.compiler.is-expired-missing",
+            "string.compiler.is-expired-zero",
+            "string.compiler.is-expired-forced",
+            "string.compiler.is-expired-fresh",
+            "string.compiler.is-expired-old",
+            "string.compiler.is-expired-compiler-default",
+        ] {
+            let (case, fixture) = case(&cases, &fixtures, id);
+            let setup = &case["setup"];
+            // The oracle compiled the template, then aged its file by `age` seconds before
+            // asking the compiler. "missing" asked before compiling.
+            let age = setup["age"].as_u64().unwrap_or(0);
+            let found = if id.ends_with("missing") {
+                Found::Missing
+            } else {
+                Found::Same(NOW.saturating_sub(age))
+            };
+            // "compiler-default" calls the compiler with data that has no TTL property:
+            // PHP inserts 0 there.
+            let ttl = if setup["compiler_default_ttl"].as_bool() == Some(true) {
+                Duration::ZERO
+            } else {
+                Duration::from_secs(setup["secondsTemplateCacheExpires"].as_u64().unwrap())
+            };
+            let forced = setup["force"].as_bool().unwrap_or(false);
+            assert_eq!(
+                string_expired(found, Some(ttl), forced, NOW),
+                fixture["expired"]["checked"].as_bool().unwrap(),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn database_expiry_decisions_match_php() {
+        let (cases, fixtures) = conformance("db");
+        for id in [
+            "db.cache.expiry-older",
+            "db.cache.expiry-newer",
+            "db.cache.expiry-equal",
+            "db.cache.expiry-missing-date",
+        ] {
+            let (case, fixture) = case(&cases, &fixtures, id);
+            let age = case["setup"]["age"].as_u64().unwrap_or(0);
+            let updated_at = case["model"]["updated_at"].as_str().map(unix_seconds);
+            // PHP asked once with no compiled file, and once with a file aged by `age`.
+            assert_eq!(
+                db_expired(true, Found::Missing, updated_at),
+                fixture["expired"]["missing"].as_bool().unwrap(),
+                "{id}: missing file"
+            );
+            assert_eq!(
+                db_expired(true, Found::Same(NOW.saturating_sub(age)), updated_at),
+                fixture["expired"]["compiled"].as_bool().unwrap(),
+                "{id}: compiled file"
+            );
+        }
+        // The cache switch off is always expired: db.config.cache-off.
+        assert!(db_expired(false, Found::Same(NOW), None));
+    }
+
+    /// Seconds since the epoch of `YYYY-MM-DD HH:MM:SS`, read as UTC.
+    fn unix_seconds(text: &str) -> i64 {
+        let parts: Vec<i64> = text
+            .split(['-', ' ', ':'])
+            .map(|part| part.parse().unwrap())
+            .collect();
+        let (year, month, day) = (parts[0], parts[1], parts[2]);
+        let year = year - i64::from(month <= 2);
+        let era = year.div_euclid(400);
+        let yoe = year - era * 400;
+        let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        (era * 146_097 + doe - 719_468) * 86_400 + parts[3] * 3600 + parts[4] * 60 + parts[5]
+    }
+
+    #[test]
+    fn the_frozen_clock_is_the_oracle_s() {
+        // 2026-12-04 10:00:00 UTC.
+        assert_eq!(unix_seconds("2026-12-04 10:00:00"), NOW as i64);
+    }
+}
