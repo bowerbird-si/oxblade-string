@@ -5,10 +5,22 @@ use crate::error::{Error, ErrorKind, LimitKind};
 /// The deepest the data may nest.
 pub const MAX_DATA_DEPTH: usize = 64;
 
+/// The evaluation work one render may do, in oxblade's work units.
+///
+/// An eighth of oxblade's `RECOMMENDED_WORK_LIMIT`. Chosen from measurement: see [`Limits`].
+pub const DEFAULT_WORK: usize = 1 << 27;
+
 /// Resource limits of one engine.
 ///
 /// Three are checked before a template is parsed: the size of the template and of its data,
 /// and how deep the data nests. The rest are the engine's budgets for a render.
+///
+/// Two of them bound the time a render can take. A loop can compare large values on every
+/// iteration, and plain oxblade meters that work but leaves it unlimited. This crate always
+/// sets oxblade's work limit: 2^27 by default. In a measured hostile loop (100 000 iterations
+/// comparing a 1 MiB string) that limit stops the render in about half a second, where no
+/// limit takes minutes. A listing page of 1000 items with a nested loop passes with more than
+/// eight times that budget. The iteration limit is the second bound.
 ///
 /// Neither PHP package has limits. They are added here because a template must not be able
 /// to take unbounded time or memory.
@@ -35,12 +47,12 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             template_bytes: 256 * 1024,
-            data_bytes: 1024 * 1024,
+            data_bytes: 256 * 1024,
             output_bytes: 1024 * 1024,
-            iterations: 100_000,
+            iterations: 20_000,
             expansion: 100_000,
             depth: 64,
-            work: oxblade::engine::RECOMMENDED_WORK_LIMIT,
+            work: DEFAULT_WORK,
         }
     }
 }
@@ -79,7 +91,7 @@ impl Limits {
         with_data_bytes,
         data_bytes,
         "data, measured as its JSON form, in bytes",
-        "1 MiB"
+        "256 KiB"
     );
     limit!(
         output_bytes,
@@ -93,7 +105,7 @@ impl Limits {
         with_iterations,
         iterations,
         "number of loop iterations of a render, over all loops",
-        "100 000"
+        "20 000"
     );
     limit!(
         expansion,
@@ -114,7 +126,7 @@ impl Limits {
         with_work,
         work,
         "evaluation work of a render, in engine operations",
-        "oxblade's RECOMMENDED_WORK_LIMIT, 2^30"
+        "2^27 engine operations"
     );
 
     pub(crate) fn exceeded(&self, kind: LimitKind) -> Error {
