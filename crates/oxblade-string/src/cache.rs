@@ -265,10 +265,7 @@ impl Cache {
 
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 }
 
@@ -360,7 +357,12 @@ mod tests {
         assert!(string_rule(COMPILED, ttl, false, COMPILED + 2000));
         assert!(string_rule(COMPILED, ttl, false, COMPILED + 1000));
         // Sub-second parts do not count, as with PHP's whole seconds.
-        assert!(string_rule(COMPILED, Duration::from_millis(1500), false, COMPILED + 2));
+        assert!(string_rule(
+            COMPILED,
+            Duration::from_millis(1500),
+            false,
+            COMPILED + 2
+        ));
         // Without a TTL a matching entry is reused until it is forced.
         assert!(!string_expired(Found::Same(COMPILED), None, false, 9_000_000));
         assert!(string_expired(Found::Same(COMPILED), None, true, COMPILED));

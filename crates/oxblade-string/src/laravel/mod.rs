@@ -1,25 +1,24 @@
 //! Register a string and database Blade renderer with Laravel for Rust.
 //!
-//! The renderer can include the application's `resources/views` files. Only render
-//! trusted templates, whether they come from a string or a model field.
+//! The renderer's templates can include the application's `resources/views` files.
+//! Render only templates you trust, whether they come from a string or a model field.
 //!
 //! ```no_run
-//! use laravel::Application;
 //! use oxblade::loader::FilesystemLoader;
 //! use oxblade_string::{StringBlade, laravel::StringBladeServiceProvider};
 //!
 //! # async fn example() -> Result<(), oxblade_string::Error> {
-//! let app = Application::configure()
-//!     .with_providers(|providers| {
-//!         providers.add(StringBladeServiceProvider::new());
-//!     })
+//! let app = laravel::Application::configure()
+//!     .with_providers(|providers| providers.add(StringBladeServiceProvider::new()))
 //!     .create();
 //! let blade = app.resolve::<StringBlade<FilesystemLoader>>().await;
-//! let html = blade.render_str("Hello {{ name }}", &serde_json::json!({"name": "Ada"}))?;
+//! let html = blade.render_str("Hello {{ name }}", &serde_json::json!({ "name": "Ada" }))?;
 //! assert_eq!(html, "Hello Ada");
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! Community package, not affiliated with Laravel.
 
 use std::{
     sync::{Arc, OnceLock},
@@ -33,30 +32,27 @@ use ::laravel::{
 };
 use oxblade::loader::FilesystemLoader;
 
-use crate::{CacheOptions, DbOptions, Error, Limits, StringBlade};
+use crate::{CacheOptions, DbOptions, Limits, StringBlade};
 
-/// The renderer's application config, corresponding to PHP's `config/blade.php`
-/// and `config/db-blade-compiler.php`.
+/// The engine's settings in the application's configuration.
 ///
-/// Set this section in the application's config to override the provider's defaults.
-/// `STRING_BLADE_CACHE_TIMEOUT` is read only when supplying a default section.
+/// They take the place of PHP's `config/blade.php` and `config/db-blade-compiler.php`.
+/// Set the section in the application's own configuration hook to change it; the provider
+/// only supplies it when the application has not.
 ///
 /// ```
 /// use std::time::Duration;
 /// use oxblade_string::laravel::StringBladeConfig;
 ///
-/// let config = StringBladeConfig::default().with_cache_timeout(Duration::from_secs(60))?;
+/// let config = StringBladeConfig::default().with_cache_timeout(Duration::from_secs(60));
 /// assert_eq!(config.cache_timeout(), Duration::from_secs(60));
-/// # Ok::<(), Box<oxblade_string::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StringBladeConfig {
     cache_timeout: Duration,
-    /// The renderer's resource limits. Neither PHP package sets these limits.
-    pub limits: Limits,
-    /// The model field and cache settings. PHP: `config('db-blade-compiler')`.
-    pub db: DbOptions,
+    limits: Limits,
+    db: DbOptions,
 }
 
 impl Default for StringBladeConfig {
@@ -70,14 +66,16 @@ impl Default for StringBladeConfig {
 }
 
 impl StringBladeConfig {
-    /// The default reuse time for a compiled string template.
-    /// PHP: `blade.secondsTemplateCacheExpires`, 300 seconds by default.
+    /// The default reuse time of a compiled string template.
+    ///
+    /// PHP: `blade.secondsTemplateCacheExpires`, 300 seconds by default, from
+    /// `STRING_BLADE_CACHE_TIMEOUT`.
     #[must_use]
     pub const fn cache_timeout(&self) -> Duration {
         self.cache_timeout
     }
 
-    /// The renderer's resource limits. Neither PHP package sets these limits.
+    /// The resource limits of the engine. PHP has none.
     #[must_use]
     pub const fn limits(&self) -> &Limits {
         &self.limits
@@ -89,56 +87,53 @@ impl StringBladeConfig {
         &self.db
     }
 
-    /// Sets PHP's `blade.secondsTemplateCacheExpires` for string templates.
-    ///
-    /// # Errors
-    ///
-    /// Returns a configuration error if the duration is zero. To request recompilation
-    /// via the environment, set `STRING_BLADE_CACHE_TIMEOUT=0`.
-    pub fn with_cache_timeout(self, cache_timeout: Duration) -> Result<Self, Box<Error>> {
-        if cache_timeout.is_zero() {
-            return Err(Box::new(Error::config(
-                "the cache timeout must be greater than zero",
-            )));
-        }
-        Ok(Self {
+    /// Sets the default reuse time. Zero compiles every string template on every render.
+    #[must_use]
+    pub fn with_cache_timeout(self, cache_timeout: Duration) -> Self {
+        Self {
             cache_timeout,
             ..self
-        })
+        }
     }
 
-    /// Sets the renderer's resource limits. Neither PHP package has an equivalent.
+    /// Sets the resource limits.
     #[must_use]
     pub fn with_limits(self, limits: Limits) -> Self {
         Self { limits, ..self }
     }
 
-    /// Sets the model field and cache settings from PHP's `config('db-blade-compiler')`.
+    /// Sets the model field and cache settings.
     #[must_use]
     pub fn with_db(self, db: DbOptions) -> Self {
         Self { db, ..self }
     }
 }
 
-fn cache_timeout_from_env(env: &Env) -> Duration {
-    // Reading a u64 through Env would record a validation error. Read text so an
-    // invalid value can fall back without stopping the application's startup.
+/// The reuse time `STRING_BLADE_CACHE_TIMEOUT` asks for.
+///
+/// A non-negative whole number of seconds. A missing, empty or unreadable value gives
+/// PHP's default, 300 seconds.
+#[must_use]
+pub fn cache_timeout_from_env(env: &Env) -> Duration {
+    // Reading a number through Env would record a validation error for an unreadable
+    // value. Reading text lets it fall back the way PHP's config does.
     env.get::<String>("STRING_BLADE_CACHE_TIMEOUT")
         .and_then(|value| value.trim().parse::<u64>().ok())
         .map_or_else(|| CacheOptions::default().default_expires(), Duration::from_secs)
 }
 
-/// Registers a shared [`StringBlade<FilesystemLoader>`] in the Laravel container.
+/// Registers one shared [`StringBlade<FilesystemLoader>`] in the application's container.
 ///
-/// This is the Laravel for Rust counterpart of the PHP packages' service providers.
-/// See the [module example](crate::laravel) for registration and resolution.
+/// It is the counterpart of the two PHP packages' service providers. The engine's templates
+/// include views under `resources/views`. See the [module documentation](self) for how an
+/// application adds it.
 #[derive(Default)]
 pub struct StringBladeServiceProvider {
-    built: OnceLock<Result<Arc<StringBlade<FilesystemLoader>>, Box<Error>>>,
+    built: OnceLock<Result<Arc<StringBlade<FilesystemLoader>>, crate::Error>>,
 }
 
 impl StringBladeServiceProvider {
-    /// Creates a provider to add to the application's provider list.
+    /// Creates the provider to add to the application's providers.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -148,38 +143,51 @@ impl StringBladeServiceProvider {
 impl ServiceProvider for StringBladeServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         if config.get::<StringBladeConfig>().is_none() {
-            config.set(StringBladeConfig {
-                cache_timeout: cache_timeout_from_env(env),
-                ..StringBladeConfig::default()
-            });
+            config.set(StringBladeConfig::default().with_cache_timeout(cache_timeout_from_env(env)));
         }
     }
 
     fn register(&self, app: &mut Registrar) {
-        if let Ok(blade) = self.built.get_or_init(|| build(app.config())) {
+        let settings = app
+            .config()
+            .get::<StringBladeConfig>()
+            .cloned()
+            .unwrap_or_default();
+        let built = build(app.config(), settings).map(Arc::new);
+        if let Ok(blade) = &built {
             app.instance_as(Arc::clone(blade));
         }
+        let _ = self.built.set(built);
     }
 
-    async fn boot(&self, app: &Container) -> ::laravel::Result<()> {
+    async fn boot(&self, app: &Container) -> laravel::Result<()> {
+        let _ = app;
         self.built
-            .get_or_init(|| build(app.config()))
+            .get_or_init(|| {
+                build(
+                    app.config(),
+                    app.config()
+                        .get::<StringBladeConfig>()
+                        .cloned()
+                        .unwrap_or_default(),
+                )
+                .map(Arc::new)
+            })
             .as_ref()
             .map(|_| ())
             .map_err(|error| std::io::Error::other(error.to_string()).into())
     }
 }
 
-fn build(config: &Config) -> Result<Arc<StringBlade<FilesystemLoader>>, Box<Error>> {
-    let loader = FilesystemLoader::new(config.app.resource_path("views"));
-    let options = config.get::<StringBladeConfig>().cloned().unwrap_or_default();
-    StringBlade::builder(loader)
-        .limits(options.limits)
-        .cache(CacheOptions::default().with_default_expires(options.cache_timeout))
-        .db_options(options.db)
+fn build(
+    config: &Config,
+    settings: StringBladeConfig,
+) -> Result<StringBlade<FilesystemLoader>, crate::Error> {
+    StringBlade::builder(FilesystemLoader::new(config.app.resource_path("views")))
+        .limits(*settings.limits())
+        .cache(CacheOptions::default().with_default_expires(settings.cache_timeout()))
+        .db_options(settings.db().clone())
         .build()
-        .map(Arc::new)
-        .map_err(Box::new)
 }
 
 #[cfg(test)]
@@ -199,9 +207,10 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_invalid_environment_timeout_falls_back_without_invalidating_env() {
+    fn missing_or_unreadable_environment_timeout_is_the_default() {
         let default = Duration::from_secs(300);
         assert_eq!(cache_timeout_from_env(&Env::default()), default);
+        // PHP's config falls back the same way for a value it cannot use.
         for value in ["", "not a number", "-1", "1.5", "18446744073709551616"] {
             let env = Env::from_iter([("STRING_BLADE_CACHE_TIMEOUT", value)]);
             assert_eq!(cache_timeout_from_env(&env), default, "{value:?}");
@@ -210,10 +219,8 @@ mod tests {
     }
 
     #[test]
-    fn config_hook_preserves_an_existing_section() {
-        let expected = StringBladeConfig::default()
-            .with_cache_timeout(Duration::from_secs(90))
-            .unwrap();
+    fn config_hook_preserves_the_application_section() {
+        let expected = StringBladeConfig::default().with_cache_timeout(Duration::from_secs(90));
         let env = Env::from_iter([("STRING_BLADE_CACHE_TIMEOUT", "45")]);
         let mut config = Config::from_env(&env);
         config.set(expected.clone());
@@ -224,11 +231,9 @@ mod tests {
     }
 
     #[test]
-    fn explicit_cache_timeout_rejects_zero() {
-        assert!(
-            StringBladeConfig::default()
-                .with_cache_timeout(Duration::ZERO)
-                .is_err()
-        );
+    fn zero_is_a_setting_that_recompiles_every_time() {
+        let config = StringBladeConfig::default().with_cache_timeout(Duration::ZERO);
+        assert_eq!(config.cache_timeout(), Duration::ZERO);
+        assert_eq!(config.limits(), &Limits::default());
     }
 }

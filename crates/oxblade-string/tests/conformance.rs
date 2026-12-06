@@ -4,7 +4,7 @@
 //!
 //! A failure names its case.
 
-use std::{borrow::Cow, collections::BTreeMap, sync::Arc, time::Duration};
+use std::{borrow::Cow, collections::BTreeMap, error::Error, sync::Arc, time::Duration};
 
 use md5::{Digest as _, Md5};
 use oxblade::{
@@ -24,21 +24,19 @@ struct Case {
     fixture: Json,
 }
 
-fn load(group: &str) -> Vec<Case> {
+fn load(group: &str) -> Result<Vec<Case>, Box<dyn Error>> {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance");
     let cases: Vec<Json> =
-        serde_json::from_str(&std::fs::read_to_string(format!("{root}/cases/{group}.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(format!("{root}/cases/{group}.json"))?)?;
     let fixtures: Json =
-        serde_json::from_str(&std::fs::read_to_string(format!("{root}/fixtures/{group}.json")).unwrap())
-            .unwrap();
-    let fixtures = fixtures["cases"].as_object().unwrap();
+        serde_json::from_str(&std::fs::read_to_string(format!("{root}/fixtures/{group}.json"))?)?;
+    let fixtures = fixtures["cases"].as_object().ok_or("fixtures have no cases")?;
     cases
         .into_iter()
         .map(|case| {
-            let id = case["id"].as_str().unwrap().to_owned();
+            let id = case["id"].as_str().ok_or("a case has no id")?.to_owned();
             let fixture = fixtures[&id].clone();
-            Case { id, case, fixture }
+            Ok(Case { id, case, fixture })
         })
         .collect()
 }
@@ -80,24 +78,26 @@ fn merged(case: &Json, layers: &[&str]) -> Json {
             }
         }
     }
-    for (name, value) in data(case).as_object().unwrap() {
-        out[name] = value.clone();
+    if let Json::Object(fields) = data(case) {
+        for (name, value) in fields {
+            out[name] = value;
+        }
     }
     out
 }
 
 /// The case's views for the port: `views`, with `rust_views` replacing the ones written in
 /// PHP syntax.
-fn views(case: &Json) -> MemoryLoader {
+fn views(case: &Json) -> Result<MemoryLoader, Box<dyn Error>> {
     let mut loader = MemoryLoader::new();
     for layer in ["views", "rust_views"] {
         if let Some(views) = case[layer].as_object() {
             for (name, source) in views {
-                loader = loader.view(name, source.as_str().unwrap());
+                loader = loader.view(name, source.as_str().ok_or("a view is not a string")?);
             }
         }
     }
-    loader
+    Ok(loader)
 }
 
 fn show(result: Result<String, oxblade_string::Error>) -> Result<String, String> {
@@ -121,8 +121,7 @@ fn request(facts: &Json) -> RequestContext<'_> {
                 .into_iter()
                 .collect()
         });
-    let errors: ValueMap<'_> = facts["errors"].as_object().map_or_else(ValueMap::new, |errors| {
-        let _ = errors;
+    let errors: ValueMap<'_> = facts["errors"].as_object().map_or_else(ValueMap::new, |_| {
         [("default".to_owned(), Value::Json(&facts["errors"]))]
             .into_iter()
             .collect()
@@ -137,25 +136,21 @@ fn request(facts: &Json) -> RequestContext<'_> {
 
 /// An engine with the registrations the case's PHP half got: a condition, a source hook, a
 /// translation helper, or the helpers that read the request.
-fn engine(case: &Json) -> Result<StringBlade<MemoryLoader>, String> {
+fn engine(case: &Json) -> Result<StringBlade<MemoryLoader>, Box<dyn Error>> {
     let setup = &case["setup"];
-    let builder = StringBlade::builder(views(case));
-    let builder = match text(case, "id").unwrap_or("") {
-        "string.composers" => builder
-            .extend(|builder| {
-                builder
-                    .creator(["<string>"], |_| json!({"created": "created"}))
-                    .composer(["<string>"], |_| json!({"word": "composed"}))
-            })
-            .map_err(|error| error.to_string())?,
-        "string.compiler.extend" => builder
-            .extend(|builder| {
-                builder.prepare_source(|source| source.replace("ORACLE_ORIGINAL", "ORACLE_EXTENDED"))
-            })
-            .map_err(|error| error.to_string())?,
-        "string.custom-conditions-string-only" | "string.custom-conditions-both" => builder
-            .condition("oracleOpen", |hour: i64| hour < 18)
-            .map_err(|error| error.to_string())?,
+    let builder = StringBlade::builder(views(case)?);
+    let builder = match text(case, "id").unwrap_or_default() {
+        "string.composers" => builder.extend(|builder| {
+            builder
+                .creator(["<string>"], |_| json!({"created": "created"}))
+                .composer(["<string>"], |_| json!({"word": "composed"}))
+        })?,
+        "string.compiler.extend" => builder.extend(|builder| {
+            builder.prepare_source(|source| source.replace("ORACLE_ORIGINAL", "ORACLE_EXTENDED"))
+        })?,
+        "string.custom-conditions-string-only" | "string.custom-conditions-both" => {
+            builder.condition("oracleOpen", |hour: i64| hour < 18)?
+        }
         "blade.helpers-auth-can-env" | "blade.helpers-guest" => {
             let user = setup["user"].clone();
             let abilities: BTreeMap<String, bool> = setup["abilities"]
@@ -176,9 +171,7 @@ fn engine(case: &Json) -> Result<StringBlade<MemoryLoader>, String> {
                     .unwrap_or(false);
                 Ok(Value::Bool(allowed))
             });
-            builder
-                .extend(move |builder| builder.authentication(authenticate).authorization(authorize))
-                .map_err(|error| error.to_string())?
+            builder.extend(move |builder| builder.authentication(authenticate).authorization(authorize))?
         }
         "blade.helpers-translation" => {
             let lines: BTreeMap<String, String> = setup["translations"]
@@ -186,29 +179,27 @@ fn engine(case: &Json) -> Result<StringBlade<MemoryLoader>, String> {
                 .map(|lines| {
                     lines
                         .iter()
-                        .map(|(key, line)| (key.clone(), line.as_str().unwrap().to_owned()))
+                        .map(|(key, line)| (key.clone(), line.as_str().unwrap_or_default().to_owned()))
                         .collect()
                 })
                 .unwrap_or_default();
-            builder
-                .helper(
-                    "__",
-                    Arc::new(move |args| {
-                        let key = args
-                            .first()
-                            .and_then(|value| value.as_str())
-                            .unwrap_or_default()
-                            .to_owned();
-                        Ok(Value::string(
-                            lines.get(&key).map_or(key.clone(), |line| line.clone()),
-                        ))
-                    }),
-                )
-                .map_err(|error| error.to_string())?
+            builder.helper(
+                "__",
+                Arc::new(move |args| {
+                    let key = args
+                        .first()
+                        .and_then(|value| value.as_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    Ok(Value::string(
+                        lines.get(&key).map_or(key.clone(), |line| line.clone()),
+                    ))
+                }),
+            )?
         }
         _ => builder,
     };
-    builder.build().map_err(|error| error.to_string())
+    Ok(builder.build()?)
 }
 
 /// What the port must do with a case.
@@ -279,19 +270,13 @@ fn same(failures: &mut Vec<String>, id: &str, what: &str, ours: &str, php: &str)
 }
 
 #[test]
-fn blade_group_matches_php() {
+fn blade_group_matches_php() -> Result<(), Box<dyn Error>> {
     let mut failures = Vec::new();
-    for Case { id, case, fixture } in load("blade") {
+    for Case { id, case, fixture } in load("blade")? {
         let Some(source) = text(&case, "rust") else {
             continue;
         };
-        let blade = match engine(&case) {
-            Ok(blade) => blade,
-            Err(error) => {
-                failures.push(format!("{id}: {error}"));
-                continue;
-            }
-        };
+        let blade = engine(&case)?;
         let template = StringTemplate::new(source);
         let facts = case["setup"]
             .as_object()
@@ -301,7 +286,7 @@ fn blade_group_matches_php() {
             "blade.echo-raw" => show(blade.render_with_markup(
                 &template,
                 &data(&case),
-                &[("label", data(&case)["label"].as_str().unwrap())],
+                &[("label", data(&case)["label"].as_str().ok_or("label")?)],
             )),
             "blade.helpers-forms"
             | "blade.helpers-auth-can-env"
@@ -314,12 +299,13 @@ fn blade_group_matches_php() {
         check(result, &id, &fixture, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
 }
 
 #[test]
-fn string_group_matches_php() {
+fn string_group_matches_php() -> Result<(), Box<dyn Error>> {
     let mut failures = Vec::new();
-    for Case { id, case, fixture } in load("string") {
+    for Case { id, case, fixture } in load("string")? {
         let Some(source) = text(&case, "rust") else {
             continue;
         };
@@ -329,18 +315,11 @@ fn string_group_matches_php() {
             // PHP renders the first template under a key, ages the compiled file, then renders
             // the second under the same key.
             let clock = Arc::new(StepClock::at(1_700_000_000));
-            let blade = match StringBlade::builder(MemoryLoader::new())
+            let blade = StringBlade::builder(MemoryLoader::new())
                 .clock(clock.clone())
-                .build()
-            {
-                Ok(blade) => blade,
-                Err(error) => {
-                    failures.push(format!("{id}: {error}"));
-                    continue;
-                }
-            };
+                .build()?;
             let template = StringTemplate::new(source)
-                .with_cache_key(cache_key.unwrap())
+                .with_cache_key(cache_key.ok_or("reuse needs a cache key")?)
                 .with_expires_after(Duration::from_secs(
                     setup["secondsTemplateCacheExpires"].as_u64().unwrap_or(0),
                 ));
@@ -349,24 +328,18 @@ fn string_group_matches_php() {
                 &mut failures,
                 &id,
                 "first render",
-                first.as_deref().unwrap_or(""),
-                text(&fixture, "first").unwrap_or(""),
+                first.as_deref().unwrap_or_default(),
+                text(&fixture, "first").unwrap_or_default(),
             );
             clock.advance(setup["age"].as_u64().unwrap_or(0));
             if setup["force"].as_bool() == Some(true) {
                 blade.set_force_recompile(true);
             }
-            let second =
-                StringTemplate::new(text(setup, "second_rust").unwrap()).with_cache_key(cache_key.unwrap());
+            let second = StringTemplate::new(text(setup, "second_rust").ok_or("second_rust")?)
+                .with_cache_key(cache_key.ok_or("reuse needs a cache key")?);
             render(&blade, &second, &data(&case))
         } else {
-            let blade = match engine(&case) {
-                Ok(blade) => blade,
-                Err(error) => {
-                    failures.push(format!("{id}: {error}"));
-                    continue;
-                }
-            };
+            let blade = engine(&case)?;
             let mut template = StringTemplate::new(source);
             if let Some(key) = cache_key {
                 template = template.with_cache_key(key);
@@ -382,7 +355,9 @@ fn string_group_matches_php() {
                 "string.data.shared" => merged(&case, &["shared", "merge_data"]),
                 // PHP renders a view in the data, then escapes it. The caller renders it here.
                 "string.data.renderables" => {
-                    json!({"fragment": format!("<b>{}</b>", data(&case)["title"].as_str().unwrap())})
+                    let data = data(&case);
+                    let title = data["title"].as_str().ok_or("title")?;
+                    json!({"fragment": format!("<b>{title}</b>")})
                 }
                 "string.view.with" => json!({"label": "array", "word": "fluent"}),
                 _ => data(&case),
@@ -390,16 +365,11 @@ fn string_group_matches_php() {
             if let Some(key) = text(&fixture, "key") {
                 // With no key given, each side derives it from its own template text: the
                 // same key when the two texts are the same.
-                let expected = cache_key.map_or_else(
-                    || {
-                        if source == text(&case, "php").unwrap_or("") {
-                            key.to_owned()
-                        } else {
-                            derived_key(source)
-                        }
-                    },
-                    |_| key.to_owned(),
-                );
+                let expected = match cache_key {
+                    Some(_) => key.to_owned(),
+                    None if source == text(&case, "php").unwrap_or_default() => key.to_owned(),
+                    None => derived_key(source),
+                };
                 same(
                     &mut failures,
                     &id,
@@ -417,6 +387,7 @@ fn string_group_matches_php() {
         check(result, &id, &fixture, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
 }
 
 /// A model as the cases describe one.
@@ -437,7 +408,7 @@ impl DbTemplate for Model {
     }
 
     fn id(&self) -> Cow<'_, str> {
-        self.id.as_deref().unwrap_or("").into()
+        self.id.as_deref().unwrap_or_default().into()
     }
 
     fn updated_at(&self) -> Option<i64> {
@@ -445,31 +416,38 @@ impl DbTemplate for Model {
     }
 }
 
-fn model(case: &Json) -> Model {
+fn model(case: &Json) -> Result<Model, Box<dyn Error>> {
     let model = &case["model"];
     let fields: BTreeMap<String, String> = model["fields"]
         .as_object()
-        .unwrap()
+        .ok_or("a model has no fields")?
         .iter()
-        .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_owned()))
-        .collect();
-    Model {
-        table: model["table"].as_str().unwrap().to_owned(),
-        id: match &model["id"] {
-            Json::Null => None,
-            value => Some(value.as_str().map_or_else(|| value.to_string(), str::to_owned)),
-        },
-        updated_at: model["updated_at"].as_str().map(unix_seconds),
+        .map(|(name, value)| {
+            Ok((
+                name.clone(),
+                value.as_str().ok_or("a field is not a string")?.to_owned(),
+            ))
+        })
+        .collect::<Result<_, Box<dyn Error>>>()?;
+    let id = match &model["id"] {
+        Json::Null => None,
+        value => Some(value.as_str().map_or_else(|| value.to_string(), str::to_owned)),
+    };
+    let updated_at = model["updated_at"].as_str().map(unix_seconds).transpose()?;
+    Ok(Model {
+        table: model["table"].as_str().ok_or("a model has no table")?.to_owned(),
+        id,
+        updated_at,
         fields,
-    }
+    })
 }
 
 /// Seconds since the epoch of `YYYY-MM-DD HH:MM:SS`, read as UTC.
-fn unix_seconds(text: &str) -> i64 {
+fn unix_seconds(text: &str) -> Result<i64, Box<dyn Error>> {
     let parts: Vec<i64> = text
         .split(['-', ' ', ':'])
-        .map(|part| part.parse().unwrap())
-        .collect();
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
     let (year, month, day) = (parts[0], parts[1], parts[2]);
     // Days since 1970-01-01, by the civil-from-days algorithm.
     let year = year - i64::from(month <= 2);
@@ -478,13 +456,13 @@ fn unix_seconds(text: &str) -> i64 {
     let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    days * 86_400 + parts[3] * 3600 + parts[4] * 60 + parts[5]
+    Ok(days * 86_400 + parts[3] * 3600 + parts[4] * 60 + parts[5])
 }
 
 #[test]
-fn db_group_matches_php() {
+fn db_group_matches_php() -> Result<(), Box<dyn Error>> {
     let mut failures = Vec::new();
-    for Case { id, case, fixture } in load("db") {
+    for Case { id, case, fixture } in load("db")? {
         let Some(source) = text(&case, "rust") else {
             continue;
         };
@@ -493,31 +471,29 @@ fn db_group_matches_php() {
         let field = text(options, "field")
             .or(text(options, "content_field"))
             .unwrap_or("content");
-        let mut model = model(&case);
+        let mut model = model(&case)?;
         // The model holds the Rust pair of the field the case renders, when the model has it.
         if let Some(slot) = model.fields.get_mut(field) {
             *slot = source.to_owned();
         }
-        let blade = match StringBlade::builder(views(&case))
+        let blade = StringBlade::builder(views(&case)?)
             .clock(Arc::new(StepClock::at(1_700_000_000)))
             .db_options(DbOptions::default().with_cache(options["cache"].as_bool().unwrap_or(false)))
-            .build()
-        {
-            Ok(blade) => blade,
-            Err(error) => {
-                failures.push(format!("{id}: {error}"));
-                continue;
-            }
-        };
+            .build()?;
         if let Some(key) = text(&fixture, "key") {
-            let ours = db_cache_key(&model.table(), field, &model.id());
             // Eloquent casts an auto-incrementing model's key to an integer: "A-2.0" is 0.
             // The port takes the id the model returns.
             let expected = match id.as_str() {
                 "db.cache.key-punctuation" => "9bf8129a94dd8be558d34d860669d3f8",
                 _ => key,
             };
-            same(&mut failures, &id, "key", &ours, expected);
+            same(
+                &mut failures,
+                &id,
+                "key",
+                &db_cache_key(&model.table(), field, &model.id()),
+                expected,
+            );
         }
         let view_data = if setup["merge_data"].is_object() {
             merged(&case, &["merge_data"])
@@ -525,7 +501,7 @@ fn db_group_matches_php() {
             // PHP calls `with([...])` after `make()`, so it overrides the data, then chains a
             // fluent `withWord('fluent')`.
             let mut view_data = data(&case);
-            for (name, value) in setup["with"].as_object().unwrap() {
+            for (name, value) in setup["with"].as_object().ok_or("with")? {
                 view_data[name] = value.clone();
             }
             view_data["word"] = json!("fluent");
@@ -533,17 +509,17 @@ fn db_group_matches_php() {
         } else {
             data(&case)
         };
-        let result = match text(setup, "operation").unwrap_or("") {
+        let result = match text(setup, "operation").unwrap_or_default() {
             "reuse" => {
                 let first = show(blade.render_db_field(&model, field, &view_data));
                 same(
                     &mut failures,
                     &id,
                     "first render",
-                    first.as_deref().unwrap_or(""),
-                    text(&fixture, "first").unwrap_or(""),
+                    first.as_deref().unwrap_or_default(),
+                    text(&fixture, "first").unwrap_or_default(),
                 );
-                show(blade.render_str(text(setup, "second_rust").unwrap(), &view_data))
+                show(blade.render_str(text(setup, "second_rust").ok_or("second_rust")?, &view_data))
             }
             // PHP nests a view whose markup is printed unescaped. The caller renders it here
             // and declares it markup.
@@ -562,21 +538,22 @@ fn db_group_matches_php() {
         check(result, &id, &fixture, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
 }
 
 #[test]
-fn php_facts_that_are_settings_match_the_port() {
-    let cases = load("string");
+fn php_facts_that_are_settings_match_the_port() -> Result<(), Box<dyn Error>> {
+    let cases = load("string")?;
     let fixture = |id: &str| {
         cases
             .iter()
             .find(|case| case.id == id)
             .map(|case| case.fixture.clone())
-            .unwrap()
+            .ok_or_else(|| -> Box<dyn Error> { format!("no case {id}").into() })
     };
     // PHP's default reuse time is 300 seconds.
     assert_eq!(
-        fixture("string.config.cache-timeout-default")["effective_ttl"],
+        fixture("string.config.cache-timeout-default")?["effective_ttl"],
         json!(300)
     );
     assert_eq!(
@@ -585,18 +562,21 @@ fn php_facts_that_are_settings_match_the_port() {
     );
     // STRING_BLADE_CACHE_TIMEOUT holds the setting; the Laravel provider reads it.
     assert_eq!(
-        fixture("string.config.cache-timeout-env")["effective_ttl"],
+        fixture("string.config.cache-timeout-env")?["effective_ttl"],
         json!("45")
     );
+    Ok(())
 }
 
 #[test]
-fn every_case_has_a_fixture() {
+fn every_case_has_a_fixture() -> Result<(), Box<dyn Error>> {
+    let mut total = 0;
     for group in ["blade", "string", "db"] {
-        let cases = load(group);
+        let cases = load(group)?;
         assert!(!cases.is_empty());
-        for case in &cases {
-            assert!(!case.fixture.is_null(), "{} has no fixture", case.id);
-        }
+        total += cases.len();
     }
+    // The count parity.toml states: one case per id across the three groups.
+    assert_eq!(total, 157);
+    Ok(())
 }

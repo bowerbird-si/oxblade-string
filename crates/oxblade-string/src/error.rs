@@ -6,7 +6,7 @@ use std::fmt;
 ///
 /// `TemplateBytes`, `DataBytes` and `DataDepth` are checked before a template is parsed.
 /// `Render` is one of the engine's budgets: output bytes, loop iterations, collection
-/// expansion or view depth.
+/// expansion, view depth or evaluation work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LimitKind {
@@ -28,17 +28,17 @@ pub enum ErrorKind {
     Limit(LimitKind),
     /// The template could not be lexed, parsed or compiled. PHP throws a `ViewException`
     /// for a template it cannot compile.
-    Compile(oxblade::error::Error),
+    Compile(Box<oxblade::error::Error>),
     /// A view the template includes could not be loaded. PHP: `View [name] not found.`
-    Load(oxblade::error::Error),
+    Load(Box<oxblade::error::Error>),
     /// The template ran and failed, for example on an undefined variable.
-    Render(oxblade::error::Error),
-    /// The model has no field with that name, or the field is not a string.
+    Render(Box<oxblade::error::Error>),
+    /// The model has no field with that name.
     MissingField {
         /// The field that was asked for.
         field: String,
     },
-    /// The data is not a JSON object, or a markup entry names a field the data does not have.
+    /// The data is not a JSON object.
     InvalidData(String),
     /// A setting or a registration was refused.
     Config(String),
@@ -67,7 +67,8 @@ impl TemplateLabel {
 /// An error of the engine.
 ///
 /// The oxblade error inside `Compile`, `Load` and `Render` names the view `<string>` and the
-/// line and column of the failure, for example `undefined variable or constant \`name\` at <string>:1:4`.
+/// line and column of the failure, for example:
+/// `undefined variable or constant \`name\` at <string>:1:4`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Error {
@@ -80,10 +81,7 @@ pub struct Error {
 impl Error {
     /// Creates an error without a template.
     pub(crate) fn new(kind: ErrorKind) -> Self {
-        Self {
-            kind,
-            template: None,
-        }
+        Self { kind, template: None }
     }
 
     /// Creates a configuration error.
@@ -107,9 +105,7 @@ impl Error {
     #[must_use]
     pub fn engine_error(&self) -> Option<&oxblade::error::Error> {
         match &self.kind {
-            ErrorKind::Compile(error) | ErrorKind::Load(error) | ErrorKind::Render(error) => {
-                Some(error)
-            }
+            ErrorKind::Compile(error) | ErrorKind::Load(error) | ErrorKind::Render(error) => Some(error),
             _ => None,
         }
     }
@@ -119,9 +115,7 @@ impl Error {
     pub fn message(&self) -> String {
         match &self.kind {
             ErrorKind::Limit(kind) => match kind {
-                LimitKind::TemplateBytes => {
-                    "the template is larger than the template size limit".into()
-                }
+                LimitKind::TemplateBytes => "the template is larger than the template size limit".into(),
                 LimitKind::DataBytes => "the data is larger than the data size limit".into(),
                 LimitKind::DataDepth => "the data nests deeper than 64 levels".into(),
                 LimitKind::Render => "the render exceeded an engine limit".into(),
@@ -129,7 +123,9 @@ impl Error {
             ErrorKind::Compile(error) | ErrorKind::Load(error) | ErrorKind::Render(error) => {
                 error.to_string()
             }
-            ErrorKind::MissingField { field } => format!("the model has no string field `{field}`"),
+            ErrorKind::MissingField { field } => {
+                format!("the model has no string field `{field}`")
+            }
             ErrorKind::InvalidData(message) | ErrorKind::Config(message) => message.clone(),
         }
     }
@@ -151,12 +147,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match &self.kind {
-            ErrorKind::Compile(error) | ErrorKind::Load(error) | ErrorKind::Render(error) => {
-                Some(error)
-            }
-            _ => None,
-        }
+        self.engine_error().map(|error| error as _)
     }
 }
 
@@ -164,18 +155,12 @@ impl From<oxblade::error::Error> for Error {
     fn from(error: oxblade::error::Error) -> Self {
         Self::new(match error.kind {
             oxblade::error::ErrorKind::Limit => ErrorKind::Limit(LimitKind::Render),
-            oxblade::error::ErrorKind::Load => ErrorKind::Load(error),
+            oxblade::error::ErrorKind::Load => ErrorKind::Load(Box::new(error)),
             oxblade::error::ErrorKind::Render | oxblade::error::ErrorKind::DebugAbort => {
-                ErrorKind::Render(error)
+                ErrorKind::Render(Box::new(error))
             }
-            _ => ErrorKind::Compile(error),
+            _ => ErrorKind::Compile(Box::new(error)),
         })
-    }
-}
-
-impl From<Error> for std::io::Error {
-    fn from(error: Error) -> Self {
-        std::io::Error::other(error)
     }
 }
 
@@ -203,22 +188,32 @@ mod tests {
     }
 
     #[test]
-    fn engine_errors_keep_their_kind() {
+    fn engine_errors_keep_their_kind_and_location() {
         let error = Error::from(oxblade::error::Error::new(
             oxblade::error::ErrorKind::Limit,
             "render output limit exceeded",
             None,
         ));
         assert_eq!(error.kind, ErrorKind::Limit(LimitKind::Render));
+        assert!(error.is_limit());
         let error = Error::from(oxblade::error::Error::new(
             oxblade::error::ErrorKind::Parse,
-            "unclosed echo at <inline>:1:1",
+            "unclosed echo at <string>:1:1",
             None,
-        ));
+        ))
+        .with_label(TemplateLabel::new("abc", Some("Email: welcome")));
         assert!(error.engine_error().is_some());
-        assert_eq!(
-            error.to_string(),
-            "unclosed echo at <inline>:1:1"
+        assert!(
+            error
+                .to_string()
+                .starts_with("string template abc: unclosed echo at <string>:1:1 (Email: welcome)")
         );
+        assert!(std::error::Error::source(&error).is_some());
+    }
+
+    #[test]
+    fn the_error_is_small_enough_to_return_by_value() {
+        // clippy's result_large_err limit is 128 bytes.
+        assert!(size_of::<Error>() < 128, "{} bytes", size_of::<Error>());
     }
 }

@@ -167,7 +167,10 @@ mod tests {
             "4e4e5b07b0ca089fe7b209ce06afa272"
         );
         // A different field is a different key.
-        assert_ne!(db_cache_key("templates", "excerpt", "4"), db_cache_key("templates", "content", "4"));
+        assert_ne!(
+            db_cache_key("templates", "excerpt", "4"),
+            db_cache_key("templates", "content", "4")
+        );
     }
 
     #[test]

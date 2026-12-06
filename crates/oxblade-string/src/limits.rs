@@ -81,7 +81,13 @@ impl Limits {
         "data, measured as its JSON form, in bytes",
         "1 MiB"
     );
-    limit!(output_bytes, with_output_bytes, output_bytes, "output of a render, in bytes", "1 MiB");
+    limit!(
+        output_bytes,
+        with_output_bytes,
+        output_bytes,
+        "output of a render, in bytes",
+        "1 MiB"
+    );
     limit!(
         iterations,
         with_iterations,
@@ -89,8 +95,20 @@ impl Limits {
         "number of loop iterations of a render, over all loops",
         "100 000"
     );
-    limit!(expansion, with_expansion, expansion, "number of items in a collection during a render", "100 000");
-    limit!(depth, with_depth, depth, "depth of nested views of a render", "64");
+    limit!(
+        expansion,
+        with_expansion,
+        expansion,
+        "number of items in a collection during a render",
+        "100 000"
+    );
+    limit!(
+        depth,
+        with_depth,
+        depth,
+        "depth of nested views of a render",
+        "64"
+    );
     limit!(
         work,
         with_work,

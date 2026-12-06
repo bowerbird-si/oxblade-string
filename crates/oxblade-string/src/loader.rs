@@ -78,7 +78,7 @@ impl<L: Loader> Loader for RootLoader<L> {
                         record.served = true;
                         Source::new(ROOT, Arc::clone(&record.text))
                     })
-                    .ok_or_else(|| missing())
+                    .ok_or_else(missing)
             });
         }
         self.inner.load(name)
@@ -105,8 +105,7 @@ impl<L: Loader> Loader for RootLoader<L> {
                 None => compile().map(Arc::new),
             };
         }
-        self.inner
-            .compile_with_config(source, file, config, compile)
+        self.inner.compile_with_config(source, file, config, compile)
     }
 }
 

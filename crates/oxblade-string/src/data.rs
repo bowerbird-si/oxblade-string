@@ -47,10 +47,7 @@ fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error
             return Err(limits.exceeded(LimitKind::DataBytes));
         }
     }
-    let mut writer = Limited {
-        budget,
-        json: false,
-    };
+    let mut writer = Limited { budget, json: false };
     let overflow = serde_json::to_writer(&mut writer, data).is_err() || writer.json;
     if overflow {
         return Err(limits.exceeded(LimitKind::DataBytes));
@@ -106,7 +103,12 @@ mod tests {
         let limits = Limits::default().with_data_bytes(20).unwrap();
         let error = prepare(&serde_json::json!({ "a": "012345678901234567890" }), &[], &limits).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
-        let error = prepare(&serde_json::json!({ "a": "0123456" }), &[("b", "<b>01234567890</b>")], &limits).unwrap_err();
+        let error = prepare(
+            &serde_json::json!({ "a": "0123456" }),
+            &[("b", "<b>01234567890</b>")],
+            &limits,
+        )
+        .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
 
         let mut deep = serde_json::json!(0);
@@ -121,9 +123,20 @@ mod tests {
     fn markup_replaces_a_field_and_the_rest_stays_json() {
         let data = serde_json::json!({ "title": "<T>", "n": 1 });
         let map = prepare(&data, &[("title", "<b>T</b>")], &Limits::default()).unwrap();
-        let values: Vec<_> = map.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
+        let values: Vec<_> = map
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
         assert_eq!(values.len(), 2);
-        assert!(values.iter().any(|(name, value)| name == "title" && value.is_trusted_html()));
-        assert!(!values.iter().any(|(name, value)| name == "n" && value.is_trusted_html()));
+        assert!(
+            values
+                .iter()
+                .any(|(name, value)| name == "title" && value.is_trusted_html())
+        );
+        assert!(
+            !values
+                .iter()
+                .any(|(name, value)| name == "n" && value.is_trusted_html())
+        );
     }
 }

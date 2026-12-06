@@ -111,7 +111,6 @@ async fn application_config_overrides_environment_defaults_and_sets_limits() {
             let limits = Limits::default().with_template_bytes(64).unwrap();
             let settings = StringBladeConfig::default()
                 .with_cache_timeout(Duration::from_secs(90))
-                .unwrap()
                 .with_limits(limits);
             config.set(settings);
         })

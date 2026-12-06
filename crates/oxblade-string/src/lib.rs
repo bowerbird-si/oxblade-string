@@ -58,10 +58,10 @@
 #![deny(missing_docs)]
 
 pub mod cache;
-pub mod db;
 mod data;
-pub mod error;
+pub mod db;
 mod engine;
+pub mod error;
 mod limits;
 pub mod loader;
 mod template;

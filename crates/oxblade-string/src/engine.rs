@@ -158,12 +158,7 @@ impl<L: Loader> StringBlade<L> {
     /// Renders one field of a model.
     ///
     /// PHP: the fourth argument of `DbView::make()`, or `DbView::field()`.
-    pub fn render_db_field(
-        &self,
-        model: &dyn DbTemplate,
-        field: &str,
-        data: &Json,
-    ) -> Result<String, Error> {
+    pub fn render_db_field(&self, model: &dyn DbTemplate, field: &str, data: &Json) -> Result<String, Error> {
         let map = data::prepare(data, &[], &self.limits)?;
         let Some(source) = model.field(field) else {
             return Err(Error::new(ErrorKind::MissingField {
@@ -177,15 +172,17 @@ impl<L: Loader> StringBlade<L> {
         // PHP rewrites its compiled file on every database render, so a reused entry counts
         // as compiled again now.
         self.render_source(
-            source.as_ref(),
-            label,
-            map,
-            &format!("db:{key}"),
-            &RequestContext::default(),
-            move |engine, key, digest, _| {
-                db_expired(cache, engine.cache.find(key, digest), updated_at)
+            Plan {
+                source: Arc::from(source.as_ref()),
+                label,
+                key: format!("db:{key}"),
+                expired: Box::new(move |entries, key, digest, _| {
+                    db_expired(cache, entries.find(key, digest), updated_at)
+                }),
+                touch_after_render: true,
             },
-            true,
+            map,
+            &RequestContext::default(),
         )
     }
 
@@ -202,40 +199,44 @@ impl<L: Loader> StringBlade<L> {
             .unwrap_or(self.cache.options().default_expires());
         let forced = self.force_recompile();
         self.render_source(
-            template.source(),
-            label,
-            data,
-            &format!("string:{key}"),
-            request,
-            move |engine, key, digest, now| {
-                string_expired(engine.cache.find(key, digest), Some(ttl), forced, now)
+            Plan {
+                source: Arc::from(template.source()),
+                label,
+                key: format!("string:{key}"),
+                expired: Box::new(move |cache, key, digest, now| {
+                    string_expired(cache.find(key, digest), Some(ttl), forced, now)
+                }),
+                touch_after_render: false,
             },
-            false,
+            data,
+            request,
         )
     }
 
-    /// Reuses the compiled program when `expired` allows it, else compiles the source once,
+    /// Reuses the compiled program when the plan allows it, else compiles the source once,
     /// then renders. The compiled program is handed to the engine by the loader.
     fn render_source<'a>(
         &self,
-        source: &str,
-        label: TemplateLabel,
+        plan: Plan,
         data: ValueMap<'a>,
-        key: &str,
         request: &RequestContext<'a>,
-        expired: impl Fn(&Self, &str, Digest, u64) -> bool,
-        touch_after_render: bool,
     ) -> Result<String, Error> {
+        let Plan {
+            source,
+            label,
+            key,
+            expired,
+            touch_after_render,
+        } = plan;
         if source.len() > self.limits.template_bytes() {
             return Err(self.limits.exceeded(LimitKind::TemplateBytes).with_label(label));
         }
-        let source: Arc<str> = Arc::from(source);
         let digest = Digest::of(&source);
         let now = self.clock.now();
-        let program = if expired(self, key, digest, now) {
-            Some(self.compile(Arc::clone(&source), key, digest, now, &label)?)
+        let program = if expired(&self.cache, &key, digest, now) {
+            Some(self.compile(&source, &key, digest, now, &label)?)
         } else {
-            self.cache.program(key)
+            self.cache.program(&key)
         };
         let _current = Current::push(Arc::clone(&source), program);
         let html = self
@@ -243,14 +244,14 @@ impl<L: Loader> StringBlade<L> {
             .render_layers(ROOT, [data], request, None)
             .map_err(|error| Error::from(error).with_label(label))?;
         if touch_after_render {
-            self.cache.touch(key, now);
+            self.cache.touch(&key, now);
         }
         Ok(html)
     }
 
     fn compile(
         &self,
-        source: Arc<str>,
+        source: &Arc<str>,
         key: &str,
         digest: Digest,
         now: u64,
@@ -258,10 +259,10 @@ impl<L: Loader> StringBlade<L> {
     ) -> Result<Arc<Program>, Error> {
         // One compile at a time per engine, so concurrent renders cannot multiply the work.
         let _lock = self.compile_lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let _current = Current::push(Arc::clone(&source), None);
+        let _current = Current::push(Arc::clone(source), None);
         let compiled = self
             .env
-            .compile_source(&Source::new(ROOT, Arc::clone(&source)), &mut SourceMap::new())
+            .compile_source(&Source::new(ROOT, Arc::clone(source)), &mut SourceMap::new())
             .map_err(|error| Error::from(error).with_label(label.clone()))?;
         self.cache
             .insert(key, digest, source.len(), Arc::clone(&compiled), now);
@@ -269,6 +270,19 @@ impl<L: Loader> StringBlade<L> {
     }
 }
 
+/// One render: the source, the key it is stored under, and when that key may be reused.
+struct Plan {
+    source: Arc<str>,
+    label: TemplateLabel,
+    key: String,
+    expired: Expired,
+    /// PHP rewrites its compiled file on every database render: a reused entry is as good
+    /// as compiled again now.
+    touch_after_render: bool,
+}
+
+/// Whether the key's entry may be reused for a source with this digest at this time.
+type Expired = Box<dyn Fn(&Cache, &str, Digest, u64) -> bool>;
 /// Builds a [`StringBlade`]. Start with [`StringBlade::builder`].
 ///
 /// Every method takes the builder by value and returns it, so settings chain. A setting that

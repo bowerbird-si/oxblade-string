@@ -154,10 +154,7 @@ mod tests {
             "78c97d68dd7a50511e8566d6b43287eb"
         );
         // The name is md5 of the source, also for an empty one.
-        assert_eq!(
-            StringTemplate::new("").name(),
-            "d41d8cd98f00b204e9800998ecf8427e"
-        );
+        assert_eq!(StringTemplate::new("").name(), "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(
             StringTemplate::new("x").with_cache_key("k").effective_cache_key(),
             "k"
