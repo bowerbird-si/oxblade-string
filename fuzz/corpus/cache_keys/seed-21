@@ -1,0 +1,4 @@
+templates
+content
+4
+Hello {{ name }}
