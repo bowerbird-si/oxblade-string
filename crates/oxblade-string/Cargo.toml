@@ -1,9 +1,9 @@
 [package]
 name = "oxblade-string"
-description = "Rust port of wpb/string-blade-compiler: rust port of wpb/string-blade-compiler: render Blade templates from strings and model fields with oxblade."
+description = "Rust port of wpb/string-blade-compiler and flynsarmy/db-blade-compiler: render Blade templates held in strings and model fields with oxblade."
 documentation = "https://docs.rs/oxblade-string"
 readme = "README.md"
-keywords = ["oxblade-string", "string-blade-compile", "wpb"]
+keywords = ["blade", "oxblade", "laravel", "string-blade-compiler", "db-blade-compiler"]
 categories = ["web-programming"]
 include = ["src/**", "examples/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
 version.workspace = true
@@ -14,7 +14,20 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 
+[features]
+default = []
+laravel = ["dep:laravel-rust"]
+
 [dependencies]
+laravel-rust = { version = "0.2", default-features = false, optional = true }
+md-5 = "0.11"
+oxblade = "0.3.2"
+serde_json = "1"
+sha2 = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
 
 [lints]
 workspace = true
