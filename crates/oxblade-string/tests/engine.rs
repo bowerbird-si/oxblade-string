@@ -513,3 +513,20 @@ fn database_templates_render_the_same_with_the_cache_on_or_off() -> Result<(), B
     }
     Ok(())
 }
+
+#[test]
+fn registrations_reach_a_model_field() -> Result<(), Box<dyn Error>> {
+    // PHP: the database compiler copies the application compiler's directives when it is
+    // constructed, so a directive registered before the first render is seen.
+    let blade = StringBlade::builder(MemoryLoader::new())
+        .directive("shout", "{{ {0} }}!")
+        .unwrap()
+        .build()?;
+    let page = Page {
+        id: 7,
+        updated_at: None,
+        fields: &[("content", "@shout(word)")],
+    };
+    assert_eq!(blade.render_db(&page, &json!({ "word": "loud" }))?, "loud!");
+    Ok(())
+}

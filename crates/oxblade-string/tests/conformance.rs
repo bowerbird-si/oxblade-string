@@ -234,10 +234,9 @@ fn expect(id: &str) -> Expect {
         // and layouts like a string template.
         "db.includes-include" => Expect::Out("included"),
         "db.includes-extends" => Expect::Out("child\n"),
-        // PHP renders an empty string for a field the model lacks, and throws on one that is
-        // not a string. The port refuses both: its model trait has only string fields.
+        // PHP renders an empty string for a field the model lacks. The port refuses: its
+        // model trait has only string fields, so a field that is not a string is missing too.
         "db.missing-field" => Expect::Err("the model has no string field `content`"),
-        "db.field-type" => Expect::Err("the model has no string field `content`"),
         _ => Expect::Php,
     }
 }
