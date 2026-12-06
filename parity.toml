@@ -15,6 +15,8 @@ image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65
 php = "8.4"
 
 [environment.packages]
+"flynsarmy/db-blade-compiler" = "v9.0.2"
+"laravel/framework" = "v13.45.0"
 "wpb/string-blade-compiler" = "6.0.3"
 
 [regenerate]
@@ -23,7 +25,7 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 157
 source = "self"
 
 [parity]

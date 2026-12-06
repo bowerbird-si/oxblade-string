@@ -1,0 +1,883 @@
+[
+  {
+    "id": "string.render",
+    "php": "Hello {{ $name }}",
+    "rust": "Hello {{ name }}",
+    "data": {
+      "name": "Ada"
+    },
+    "setup": {
+      "observe": [
+        "key",
+        "name",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.options.cache-key",
+    "php": "given",
+    "rust": "given",
+    "data": {},
+    "setup": {
+      "cache_key": "custom.key",
+      "observe": [
+        "key",
+        "name",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.options.cache-key-zero-template",
+    "php": "0",
+    "rust": "0",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "name",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.options.cache-key-empty",
+    "php": "",
+    "rust": "",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "name",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.options.ttl-fresh",
+    "php": "A {{ $word }}",
+    "rust": "A {{ word }}",
+    "data": {
+      "word": "one"
+    },
+    "setup": {
+      "operation": "reuse",
+      "cache_key": "same",
+      "secondsTemplateCacheExpires": 1000,
+      "age": 10,
+      "force": false,
+      "second_php": "B {{ $word }}",
+      "second_rust": "B {{ word }}",
+      "observe": [
+        "key",
+        "compiled",
+        "effective_ttl"
+      ]
+    }
+  },
+  {
+    "id": "string.options.ttl-expired",
+    "php": "A {{ $word }}",
+    "rust": "A {{ word }}",
+    "data": {
+      "word": "one"
+    },
+    "setup": {
+      "operation": "reuse",
+      "cache_key": "same",
+      "secondsTemplateCacheExpires": 1000,
+      "age": 2000,
+      "force": false,
+      "second_php": "B {{ $word }}",
+      "second_rust": "B {{ word }}",
+      "observe": [
+        "key",
+        "compiled",
+        "effective_ttl"
+      ]
+    }
+  },
+  {
+    "id": "string.options.ttl-zero",
+    "php": "A {{ $word }}",
+    "rust": "A {{ word }}",
+    "data": {
+      "word": "one"
+    },
+    "setup": {
+      "operation": "reuse",
+      "cache_key": "same",
+      "secondsTemplateCacheExpires": 0,
+      "age": 10,
+      "force": false,
+      "second_php": "B {{ $word }}",
+      "second_rust": "B {{ word }}",
+      "observe": [
+        "key",
+        "compiled",
+        "effective_ttl"
+      ]
+    }
+  },
+  {
+    "id": "string.options.ttl-nonnumeric",
+    "php": "fallback",
+    "rust": "fallback",
+    "data": {},
+    "setup": {
+      "secondsTemplateCacheExpires": "bad",
+      "observe": [
+        "effective_ttl"
+      ]
+    }
+  },
+  {
+    "id": "string.options.ttl-numeric-string",
+    "php": "number",
+    "rust": "number",
+    "data": {},
+    "setup": {
+      "secondsTemplateCacheExpires": "25",
+      "observe": [
+        "effective_ttl"
+      ]
+    }
+  },
+  {
+    "id": "string.options.ref-key",
+    "php": "REF",
+    "rust": "REF",
+    "data": {},
+    "setup": {
+      "templateRefKey": "ExampleController::render",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.config.cache-timeout-default",
+    "php": "TTL",
+    "rust": "TTL",
+    "data": {},
+    "setup": {
+      "observe": [
+        "effective_ttl"
+      ]
+    }
+  },
+  {
+    "id": "string.config.cache-timeout-env",
+    "php": "TTL",
+    "rust": "TTL",
+    "data": {},
+    "setup": {
+      "observe": [
+        "effective_ttl"
+      ],
+      "env": {
+        "STRING_BLADE_CACHE_TIMEOUT": "45"
+      }
+    }
+  },
+  {
+    "id": "string.config.cache-timeout-null",
+    "php": "TTL",
+    "rust": "TTL",
+    "data": {},
+    "setup": {
+      "observe": [
+        "effective_ttl"
+      ],
+      "default_ttl": null
+    }
+  },
+  {
+    "id": "string.config.autoload-directives-default",
+    "php": "@oracleUpper('loud')",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "directive": "file",
+      "observe": [
+        "autoload"
+      ]
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.config.autoload-directives-enabled",
+    "php": "@oracleUpper('loud')",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "env": {
+        "STRING_BLADE_AUTOLOAD": "true"
+      },
+      "expect_provider_error": true
+    },
+    "port": "untested",
+    "expect_error": true
+  },
+  {
+    "id": "string.data.merge",
+    "php": "{{ $word }} {{ $extra }}",
+    "rust": "{{ word }} {{ extra }}",
+    "data": {
+      "word": "data"
+    },
+    "setup": {
+      "merge_data": {
+        "word": "merge",
+        "extra": "kept"
+      }
+    }
+  },
+  {
+    "id": "string.data.shared",
+    "php": "{{ $site }} {{ $word }}",
+    "rust": "{{ site }} {{ word }}",
+    "data": {
+      "word": "data"
+    },
+    "setup": {
+      "shared": {
+        "site": "shared",
+        "word": "shared"
+      },
+      "merge_data": {
+        "word": "merge"
+      }
+    }
+  },
+  {
+    "id": "string.data.renderables",
+    "php": "{{ $fragment }}",
+    "rust": "{{ fragment }}",
+    "data": {
+      "title": "Card"
+    },
+    "setup": {
+      "renderable_view": "fragment"
+    },
+    "views": {
+      "fragment": "<b>{{ $title }}</b>"
+    },
+    "rust_views": {
+      "fragment": "<b>{{ title }}</b>"
+    }
+  },
+  {
+    "id": "string.view.with",
+    "php": "{{ $label }}/{{ $word }}",
+    "rust": "{{ label }}/{{ word }}",
+    "data": {},
+    "setup": {
+      "operation": "with",
+      "with": {
+        "label": "array"
+      }
+    }
+  },
+  {
+    "id": "string.view.array-access",
+    "php": "{{ $test ?? \"empty\" }}",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "array-access"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.view.name-nonempty",
+    "php": "Body",
+    "rust": "Body",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled",
+        "name",
+        "template"
+      ]
+    }
+  },
+  {
+    "id": "string.view.name-empty",
+    "php": "",
+    "rust": "",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled",
+        "name",
+        "template"
+      ]
+    }
+  },
+  {
+    "id": "string.view.name-omitted",
+    "php": "",
+    "rust": "",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled",
+        "name",
+        "template"
+      ],
+      "omit_template": true
+    }
+  },
+  {
+    "id": "string.view.name-null",
+    "php": null,
+    "rust": null,
+    "data": {},
+    "setup": {
+      "observe": [
+        "key",
+        "compiled",
+        "name",
+        "template"
+      ]
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.view.get-data",
+    "php": "{{ $word }}",
+    "rust": null,
+    "data": {
+      "word": "data"
+    },
+    "setup": {
+      "operation": "get-data",
+      "merge_data": {
+        "extra": "merge"
+      }
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.view.magic-call",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "magic-call"
+    },
+    "port": "untested",
+    "expect_error": true
+  },
+  {
+    "id": "string.view.to-string",
+    "php": "Hello {{ $word }}",
+    "rust": "Hello {{ word }}",
+    "data": {
+      "word": "string"
+    },
+    "setup": {
+      "operation": "to-string"
+    }
+  },
+  {
+    "id": "string.composers",
+    "php": "{{ $created }} {{ $word }}",
+    "rust": "{{ created }} {{ word }}",
+    "data": {
+      "word": "input"
+    },
+    "setup": {
+      "creator": {
+        "created": "created"
+      },
+      "composer": {
+        "word": "composed"
+      },
+      "observe": [
+        "name"
+      ]
+    }
+  },
+  {
+    "id": "string.composers-null-template",
+    "php": null,
+    "rust": null,
+    "data": {},
+    "setup": {
+      "match_name": "StringViewTemplate",
+      "creator": {
+        "created": "created"
+      },
+      "composer": {
+        "word": "composed"
+      },
+      "observe": [
+        "name"
+      ]
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.includes",
+    "php": "@extends('layout')@section('body')@include('row')@each('item', $items, 'item')@endsection",
+    "rust": "@extends('layout')@section('body')@include('row')@each('item', items, 'item')@endsection",
+    "data": {
+      "title": "Title",
+      "items": [
+        "A"
+      ]
+    },
+    "views": {
+      "layout": "<main>@yield('body')</main>",
+      "row": "{{ $title }}",
+      "item": "[{{ $item }}]"
+    },
+    "rust_views": {
+      "row": "{{ title }}",
+      "item": "[{{ item }}]"
+    }
+  },
+  {
+    "id": "string.finder-namespaces-resolved-factory",
+    "php": "@include('pkg::row')",
+    "rust": "@include('pkg::row')",
+    "data": {},
+    "setup": {
+      "preserve_namespace": "pkg",
+      "expect_provider_error": true
+    },
+    "views": {
+      "pkg::row": "Namespaced"
+    },
+    "expect_error": true
+  },
+  {
+    "id": "string.finder-namespaces-recreated-factory",
+    "php": "@include('pkg::row')",
+    "rust": "@include('pkg::row')",
+    "data": {},
+    "setup": {
+      "preserve_namespace": "pkg",
+      "refresh_factory": true
+    },
+    "views": {
+      "pkg::row": "Namespaced"
+    },
+    "expect_error": true
+  },
+  {
+    "id": "string.finder-namespaces-after-registration",
+    "php": "@include('pkg::row')",
+    "rust": "@include('pkg::row')",
+    "data": {},
+    "views": {
+      "pkg::row": "Namespaced"
+    }
+  },
+  {
+    "id": "string.custom-directives",
+    "php": "@oracleUpper('loud')",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "directive": "string"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.custom-conditions-string-only",
+    "php": "@oracleOpen($hour)open @else closed @endoracleOpen",
+    "rust": null,
+    "data": {
+      "hour": 12
+    },
+    "setup": {
+      "condition": "string"
+    },
+    "port": "untested",
+    "expect_error": true
+  },
+  {
+    "id": "string.custom-conditions-both",
+    "php": "@oracleOpen($hour)open @else closed @endoracleOpen",
+    "rust": "@oracleOpen(hour)open @else closed @endoracleOpen",
+    "data": {
+      "hour": 12
+    },
+    "setup": {
+      "condition": "both"
+    }
+  },
+  {
+    "id": "string.custom-components",
+    "php": "<x-oracle-card>Text</x-oracle-card>",
+    "rust": "<x-oracle-card>Text</x-oracle-card>",
+    "data": {},
+    "setup": {
+      "component": true
+    },
+    "views": {
+      "oracle.card": "<b>{{ $slot }}</b>"
+    },
+    "rust_views": {
+      "oracle.card": "<b>{{ slot }}</b>"
+    }
+  },
+  {
+    "id": "string.compiler.extend",
+    "php": "ORACLE_ORIGINAL",
+    "rust": "ORACLE_ORIGINAL",
+    "data": {},
+    "setup": {
+      "extend": true
+    }
+  },
+  {
+    "id": "string.helpers",
+    "php": "{{ strtoupper($word) }}",
+    "rust": null,
+    "data": {
+      "word": "loud"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.force-recompile",
+    "php": "first",
+    "rust": "first",
+    "data": {},
+    "setup": {
+      "operation": "reuse",
+      "cache_key": "same",
+      "secondsTemplateCacheExpires": 1000,
+      "age": 10,
+      "force": true,
+      "second_php": "second",
+      "second_rust": "second",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.compiler.compile-string",
+    "php": "Hi {{ $word }}",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "compile-string"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.compiler.compile",
+    "php": "<?php echo \"tail\";",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "compile",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.compiler.set-view-data",
+    "php": "Hi {{ $word }}",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "stored-compile",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.compiler.path-explicit",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "compiler-path",
+      "path": "logical-key",
+      "cache_key": "logical-key",
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.compiler.path-random",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "random-path"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.compiler.is-expired-missing",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "secondsTemplateCacheExpires": 1000,
+      "observe": [
+        "key",
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.compiler.is-expired-zero",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "secondsTemplateCacheExpires": 0,
+      "observe": [
+        "key",
+        "compiled"
+      ],
+      "age": 10
+    }
+  },
+  {
+    "id": "string.compiler.is-expired-forced",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "secondsTemplateCacheExpires": 1000,
+      "observe": [
+        "key",
+        "compiled"
+      ],
+      "age": 10,
+      "force": true
+    }
+  },
+  {
+    "id": "string.compiler.is-expired-fresh",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "secondsTemplateCacheExpires": 1000,
+      "observe": [
+        "key",
+        "compiled"
+      ],
+      "age": 10
+    }
+  },
+  {
+    "id": "string.compiler.is-expired-old",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "secondsTemplateCacheExpires": 1000,
+      "observe": [
+        "key",
+        "compiled"
+      ],
+      "age": 2000
+    }
+  },
+  {
+    "id": "string.compiler.is-expired-compiler-default",
+    "php": "check",
+    "rust": "check",
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "secondsTemplateCacheExpires": 1000,
+      "observe": [
+        "key",
+        "compiled"
+      ],
+      "age": 10,
+      "compiler_default_ttl": true
+    }
+  },
+  {
+    "id": "string.compiler.echo-format",
+    "php": "{{ $word }}",
+    "rust": null,
+    "data": {
+      "word": "<b>"
+    },
+    "setup": {
+      "operation": "echo-format",
+      "echo_format": "strtoupper(%s)"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.compiler.custom-tags",
+    "php": "[[ $word ]]|<% $word %>|(( $word ))",
+    "rust": null,
+    "data": {
+      "word": "<b>"
+    },
+    "setup": {
+      "custom_tags": {
+        "setContentTags": [
+          "[[",
+          "]]"
+        ],
+        "setRawTags": [
+          "<%",
+          "%>"
+        ],
+        "setEscapeTags": [
+          "((",
+          "))"
+        ]
+      }
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.engine.get",
+    "php": "{{ $word }}",
+    "rust": "{{ word }}",
+    "data": {
+      "word": "engine"
+    },
+    "setup": {
+      "operation": "engine-get"
+    }
+  },
+  {
+    "id": "string.engine.delete-after-render",
+    "php": "still cached",
+    "rust": "still cached",
+    "data": {},
+    "setup": {
+      "operation": "delete-flag",
+      "observe": [
+        "compiled"
+      ]
+    }
+  },
+  {
+    "id": "string.provider",
+    "php": "registered",
+    "rust": "registered",
+    "data": {}
+  },
+  {
+    "id": "string.provider.bindings",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "provider-bindings"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.provider.engine-resolver-resolved",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "engine-resolver"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.provider.engine-resolver-missing",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "engine-resolver",
+      "engine": "nope"
+    },
+    "port": "untested",
+    "expect_error": true
+  },
+  {
+    "id": "string.provider.provides",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "provider-provides"
+    },
+    "port": "untested"
+  },
+  {
+    "id": "string.file-compiler.force-binding",
+    "php": "file view",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "file-expiry"
+    },
+    "port": "untested",
+    "views": {
+      "page": "file view"
+    },
+    "expect_error": true
+  },
+  {
+    "id": "string.file-compiler.force-direct",
+    "php": "file view",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "file-expiry",
+      "direct_compiler": true
+    },
+    "port": "untested",
+    "views": {
+      "page": "file view"
+    }
+  },
+  {
+    "id": "string.facade",
+    "php": "body",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "facade"
+    },
+    "port": "untested",
+    "expect_error": true
+  },
+  {
+    "id": "string.is-timestamp",
+    "php": "",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "timestamp"
+    },
+    "port": "untested"
+  }
+]
