@@ -67,8 +67,8 @@ impl TemplateLabel {
 /// An error of the engine.
 ///
 /// The oxblade error inside `Compile`, `Load` and `Render` names the view `<string>` and the
-/// line and column of the failure, for example:
-/// `undefined variable or constant \`name\` at <string>:1:4`.
+/// line and column of the failure, for example: undefined variable or constant `name` at
+/// `<string>:1:4`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Error {

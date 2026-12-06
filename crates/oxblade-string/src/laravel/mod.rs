@@ -7,10 +7,13 @@
 //! use oxblade::loader::FilesystemLoader;
 //! use oxblade_string::{StringBlade, laravel::StringBladeServiceProvider};
 //!
-//! # async fn example() -> Result<(), oxblade_string::Error> {
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! let app = laravel::Application::configure()
-//!     .with_providers(|providers| providers.add(StringBladeServiceProvider::new()))
+//!     .with_providers(|providers| {
+//!         providers.add(StringBladeServiceProvider::new());
+//!     })
 //!     .create();
+//! app.boot().await.map_err(|error| error.to_string())?;
 //! let blade = app.resolve::<StringBlade<FilesystemLoader>>().await;
 //! let html = blade.render_str("Hello {{ name }}", &serde_json::json!({ "name": "Ada" }))?;
 //! assert_eq!(html, "Hello Ada");
