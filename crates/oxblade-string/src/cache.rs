@@ -38,7 +38,7 @@ impl Clock for SystemClock {
 ///
 /// ```
 /// use std::sync::Arc;
-/// use oxblade_string::{StepClock, clock::Clock};
+/// use oxblade_string::{Clock, StepClock};
 ///
 /// let clock = Arc::new(StepClock::at(1_700_000_000));
 /// assert_eq!(clock.now(), 1_700_000_000);

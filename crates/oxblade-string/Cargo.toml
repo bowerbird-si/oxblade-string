@@ -21,7 +21,7 @@ laravel = ["dep:laravel-rust"]
 [dependencies]
 laravel-rust = { version = "0.2", default-features = false, optional = true }
 md-5 = "0.11"
-oxblade = "0.3.2"
+oxblade = "0.3.3"
 serde_json = "1"
 sha2 = "0.11"
 

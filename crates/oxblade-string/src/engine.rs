@@ -381,7 +381,11 @@ impl<L: Loader> StringBladeBuilder<L> {
             limits: self.limits.engine(),
         };
         Ok(StringBlade {
-            env: self.builder.options(options).build(),
+            env: self
+                .builder
+                .options(options)
+                .work_limit(self.limits.work())
+                .build(),
             cache: Cache::new(self.cache),
             limits: self.limits,
             clock: self.clock,

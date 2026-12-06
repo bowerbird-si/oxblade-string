@@ -28,6 +28,7 @@ pub struct Limits {
     iterations: usize,
     expansion: usize,
     depth: usize,
+    work: usize,
 }
 
 impl Default for Limits {
@@ -39,6 +40,7 @@ impl Default for Limits {
             iterations: 100_000,
             expansion: 100_000,
             depth: 64,
+            work: oxblade::engine::RECOMMENDED_WORK_LIMIT,
         }
     }
 }
@@ -89,6 +91,13 @@ impl Limits {
     );
     limit!(expansion, with_expansion, expansion, "number of items in a collection during a render", "100 000");
     limit!(depth, with_depth, depth, "depth of nested views of a render", "64");
+    limit!(
+        work,
+        with_work,
+        work,
+        "evaluation work of a render, in engine operations",
+        "oxblade's RECOMMENDED_WORK_LIMIT, 2^30"
+    );
 
     pub(crate) fn exceeded(&self, kind: LimitKind) -> Error {
         Error::new(ErrorKind::Limit(kind))
