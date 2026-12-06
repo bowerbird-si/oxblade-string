@@ -782,7 +782,7 @@
   {
     "id": "db.includes-extends",
     "php": "@extends('layout')@section('body')child@endsection",
-    "rust": "@extends('layout')@section('body')child@endsection",
+    "rust": "@extends('layout')\n@section('body')\nchild\n@endsection",
     "data": {},
     "model": {
       "table": "templates",

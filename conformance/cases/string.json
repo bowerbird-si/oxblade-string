@@ -518,7 +518,7 @@
   {
     "id": "string.custom-components",
     "php": "<x-oracle-card>Text</x-oracle-card>",
-    "rust": "<x-oracle-card>Text</x-oracle-card>",
+    "rust": "<x-oracle::card>Text</x-oracle::card>",
     "data": {},
     "setup": {
       "component": true
@@ -527,7 +527,7 @@
       "oracle.card": "<b>{{ $slot }}</b>"
     },
     "rust_views": {
-      "oracle.card": "<b>{{ slot }}</b>"
+      "oracle::card": "<b>{{ slot }}</b>"
     }
   },
   {

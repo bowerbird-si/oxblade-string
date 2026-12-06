@@ -112,7 +112,7 @@ impl<L: Loader> StringBlade<L> {
     /// PHP: `view(['template' => …], $data)->render()`. `{{ }}` escapes the data.
     pub fn render(&self, template: &StringTemplate, data: &Json) -> Result<String, Error> {
         let map = data::prepare(data, &[], &self.limits)?;
-        self.render_data(template, map)
+        self.render_data(template, map, &RequestContext::default())
     }
 
     /// Renders a template with data in which the application declares fields trusted markup.
@@ -126,7 +126,21 @@ impl<L: Loader> StringBlade<L> {
         markup: Markup<'_>,
     ) -> Result<String, Error> {
         let map = data::prepare(data, markup, &self.limits)?;
-        self.render_data(template, map)
+        self.render_data(template, map, &RequestContext::default())
+    }
+
+    /// Renders a template with the request's facts: session, errors, user, environment.
+    ///
+    /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `auth()`) find it
+    /// themselves. Here the caller passes what the template may see.
+    pub fn render_with_request<'a>(
+        &self,
+        template: &StringTemplate,
+        data: &'a Json,
+        request: &RequestContext<'a>,
+    ) -> Result<String, Error> {
+        let map = data::prepare(data, &[], &self.limits)?;
+        self.render_data(template, map, request)
     }
 
     /// Renders a template source with a JSON object as its data and the default options.
@@ -167,6 +181,7 @@ impl<L: Loader> StringBlade<L> {
             label,
             map,
             &format!("db:{key}"),
+            &RequestContext::default(),
             move |engine, key, digest, _| {
                 db_expired(cache, engine.cache.find(key, digest), updated_at)
             },
@@ -174,7 +189,12 @@ impl<L: Loader> StringBlade<L> {
         )
     }
 
-    fn render_data(&self, template: &StringTemplate, data: ValueMap<'_>) -> Result<String, Error> {
+    fn render_data<'a>(
+        &self,
+        template: &StringTemplate,
+        data: ValueMap<'a>,
+        request: &RequestContext<'a>,
+    ) -> Result<String, Error> {
         let key = template.effective_cache_key();
         let label = TemplateLabel::new(&key, template.ref_key());
         let ttl = template
@@ -186,6 +206,7 @@ impl<L: Loader> StringBlade<L> {
             label,
             data,
             &format!("string:{key}"),
+            request,
             move |engine, key, digest, now| {
                 string_expired(engine.cache.find(key, digest), Some(ttl), forced, now)
             },
@@ -195,12 +216,13 @@ impl<L: Loader> StringBlade<L> {
 
     /// Reuses the compiled program when `expired` allows it, else compiles the source once,
     /// then renders. The compiled program is handed to the engine by the loader.
-    fn render_source(
+    fn render_source<'a>(
         &self,
         source: &str,
         label: TemplateLabel,
-        data: ValueMap<'_>,
+        data: ValueMap<'a>,
         key: &str,
+        request: &RequestContext<'a>,
         expired: impl Fn(&Self, &str, Digest, u64) -> bool,
         touch_after_render: bool,
     ) -> Result<String, Error> {
@@ -218,7 +240,7 @@ impl<L: Loader> StringBlade<L> {
         let _current = Current::push(Arc::clone(&source), program);
         let html = self
             .env
-            .render_layers(ROOT, [data], &RequestContext::default(), None)
+            .render_layers(ROOT, [data], request, None)
             .map_err(|error| Error::from(error).with_label(label))?;
         if touch_after_render {
             self.cache.touch(key, now);
