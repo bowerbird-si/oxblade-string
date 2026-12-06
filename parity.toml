@@ -1,5 +1,10 @@
 # The PHP parity contract for this port. Format: the kit's parity/README.md.
 # Validate with `scripts/kit parity validate`; the README's parity table is generated from it.
+#
+# The crate ports two PHP packages. The primary upstream owns this file and the fixtures:
+# wpb/string-blade-compiler. The second is flynsarmy/db-blade-compiler v9.0.2 (commit
+# b60df2022e047198bd46ca15463c7349c47cd31e, https://github.com/Flynsarmy/laravel-db-blade-compiler,
+# MIT as its composer.json and README declare). Every ability row names its package.
 schema = 1
 
 [upstream]
@@ -29,15 +34,635 @@ count = 157
 source = "self"
 
 [parity]
-level = "partial"
-verified = 2026-12-05
+level = "full"
+verified = 2026-12-06
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------- wpb/string-blade-compiler: the package
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of wpb/string-blade-compiler"
-status = "planned"
+id = "string.render"
+upstream = "wpb/string-blade-compiler: view(['template' => …], $data)->render()"
+status = "covered"
 core = true
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "conformance/cases/string.json#string.render",
+]
+
+[[ability]]
+id = "string.options.cache-key"
+upstream = "wpb/string-blade-compiler: ['cache_key' => …]; md5($template) when absent"
+status = "covered"
+core = true
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/src/template.rs::keys_match_php",
+  "conformance/cases/string.json#string.options.cache-key",
+  "conformance/cases/string.json#string.options.cache-key-zero-template",
+  "conformance/cases/string.json#string.options.cache-key-empty",
+]
+
+[[ability]]
+id = "string.options.ttl"
+upstream = "wpb/string-blade-compiler: ['secondsTemplateCacheExpires' => …]; 0 recompiles every time"
+status = "covered"
+core = true
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/src/cache.rs::string_expiry_decisions_match_php",
+  "conformance/cases/string.json#string.options.ttl-expired",
+  "conformance/cases/string.json#string.options.ttl-zero",
+]
+
+[[ability]]
+id = "string.options.ref-key"
+upstream = "wpb/string-blade-compiler: ['templateRefKey' => …] is written into the compiled file"
+status = "diverged"
+reason = "Nothing is written to disk, so the reference key cannot be written into a compiled file. It names the template in error messages instead."
+tests = [
+  "crates/oxblade-string/tests/engine.rs::errors_carry_their_kind_location_and_template",
+  "conformance/cases/string.json#string.options.ref-key",
+]
+
+[[ability]]
+id = "string.config.cache-timeout"
+upstream = "wpb/string-blade-compiler: config('blade.secondsTemplateCacheExpires'), env STRING_BLADE_CACHE_TIMEOUT, default 300"
+status = "covered"
+core = true
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port",
+  "crates/oxblade-string/tests/laravel.rs::environment_variable_sets_reuse_time_when_application_has_no_override",
+  "conformance/cases/string.json#string.config.cache-timeout-default",
+  "conformance/cases/string.json#string.config.cache-timeout-env",
+]
+
+[[ability]]
+id = "string.config.autoload-directives"
+upstream = "wpb/string-blade-compiler: config('blade.autoload_custom_directives'), env STRING_BLADE_AUTOLOAD"
+status = "diverged"
+reason = "PHP copies the file compiler's directives to the string compiler when the provider boots. The engine has no second compiler to copy from: register the directive on the engine (StringBladeBuilder::directive). The fixtures record that PHP's option throws at boot on Laravel 13.45."
+tests = ["conformance/cases/string.json#string.config.autoload-directives-default", "conformance/cases/string.json#string.config.autoload-directives-enabled"]
+
+[[ability]]
+id = "string.data.merge"
+upstream = "wpb/string-blade-compiler: $data over $mergeData"
+status = "diverged"
+reason = "The engine takes one data object. Merge the data before calling it; the fixture shows the same output."
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.data.merge"]
+
+[[ability]]
+id = "string.data.shared"
+upstream = "wpb/string-blade-compiler: the view factory's shared data is in scope"
+status = "diverged"
+reason = "There is no view factory to share data through. Put shared values in the data."
+tests = ["conformance/cases/string.json#string.data.shared"]
+
+[[ability]]
+id = "string.data.renderables"
+upstream = "wpb/string-blade-compiler: a Renderable in the data is rendered, then escaped"
+status = "diverged"
+reason = "Data is JSON. Render the nested view first and pass its markup as data, or declare it markup to print it as it is."
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.data.renderables"]
+
+[[ability]]
+id = "string.view.with"
+upstream = "wpb/string-blade-compiler: with(), withFoo() on the view"
+status = "diverged"
+reason = "The engine returns a string, not a view object. Pass every value in the data."
+tests = ["conformance/cases/string.json#string.view.with"]
+
+[[ability]]
+id = "string.view.array-access"
+upstream = "wpb/string-blade-compiler: ArrayAccess on the view"
+status = "diverged"
+reason = "The engine returns a string, not a view object."
+tests = ["conformance/cases/string.json#string.view.array-access"]
+
+[[ability]]
+id = "string.view.name"
+upstream = "wpb/string-blade-compiler: name() and getName(): md5($template), or StringViewTemplate for a null template"
+status = "covered"
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/src/template.rs::keys_match_php",
+  "conformance/cases/string.json#string.view.name-nonempty",
+  "conformance/cases/string.json#string.view.name-empty",
+]
+
+[[ability]]
+id = "string.view.get-data"
+upstream = "wpb/string-blade-compiler: getData() returns the view's data"
+status = "diverged"
+reason = "There is no view object. StringTemplate::source returns the template; the data is the caller's."
+tests = ["conformance/cases/string.json#string.view.get-data"]
+
+[[ability]]
+id = "string.view.magic-call"
+upstream = "wpb/string-blade-compiler: __call, a BadMethodCallException for an unknown method"
+status = "diverged"
+reason = "There is no view object and no magic methods."
+tests = ["conformance/cases/string.json#string.view.magic-call"]
+
+[[ability]]
+id = "string.view.to-string"
+upstream = "wpb/string-blade-compiler: (string) $view renders the template"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.view.to-string"]
+
+[[ability]]
+id = "string.composers"
+upstream = "wpb/string-blade-compiler: creators and composers whose pattern matches the view's name"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.composers"]
+
+[[ability]]
+id = "string.includes"
+upstream = "wpb/string-blade-compiler: @include, @extends and @each through the application's view finder"
+status = "covered"
+core = true
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/tests/engine.rs::includes_and_layouts_resolve_through_the_loader",
+  "crates/oxblade-string/tests/laravel.rs::provider_includes_views_from_the_application_resource_path",
+  "conformance/cases/string.json#string.includes",
+]
+
+[[ability]]
+id = "string.finder-namespaces"
+upstream = "wpb/string-blade-compiler: the rebuilt finder keeps the application's namespace hints"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.finder-namespaces-after-registration"]
+
+[[ability]]
+id = "string.custom-directives"
+upstream = "wpb/string-blade-compiler: StringBlade::directive() on the string compiler"
+status = "covered"
+tests = ["crates/oxblade-string/tests/engine.rs::registrations_reach_the_template", "conformance/cases/string.json#string.custom-directives"]
+
+[[ability]]
+id = "string.custom-conditions"
+upstream = "wpb/string-blade-compiler: StringBlade::if() on the string compiler"
+status = "covered"
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/tests/engine.rs::registrations_reach_the_template",
+  "conformance/cases/string.json#string.custom-conditions-both",
+]
+
+[[ability]]
+id = "string.custom-components"
+upstream = "wpb/string-blade-compiler: components on the string compiler"
+status = "covered"
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/tests/engine.rs::registrations_reach_the_template",
+  "conformance/cases/string.json#string.custom-components",
+]
+
+[[ability]]
+id = "string.compiler.extend"
+upstream = "wpb/string-blade-compiler: StringBlade::extend() and the compiler's other source hooks"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.compiler.extend"]
+
+[[ability]]
+id = "string.helpers"
+upstream = "wpb/string-blade-compiler: any PHP function in a template"
+status = "diverged"
+reason = "oxblade expressions are Rust-style and call only registered helpers. A PHP function has no equivalent; register a helper with the same purpose."
+tests = ["crates/oxblade-string/tests/engine.rs::registrations_reach_the_template", "conformance/cases/string.json#string.helpers"]
+
+[[ability]]
+id = "string.force-recompile"
+upstream = "wpb/string-blade-compiler: setForceTemplateRecompile(true)"
+status = "covered"
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
+  "crates/oxblade-string/tests/engine.rs::a_reused_key_never_serves_the_old_template",
+  "conformance/cases/string.json#string.force-recompile",
+]
+
+[[ability]]
+id = "string.compiler.compile-string"
+upstream = "wpb/string-blade-compiler: compileString() returns compiled PHP"
+status = "diverged"
+reason = "The engine compiles to a program it runs itself. There is no PHP to return."
+tests = ["conformance/cases/string.json#string.compiler.compile-string"]
+
+[[ability]]
+id = "string.compiler.compile"
+upstream = "wpb/string-blade-compiler: compile($viewData) writes the compiled file"
+status = "diverged"
+reason = "Nothing is written to disk. Compiled templates are held in memory, under the cache key."
+tests = ["conformance/cases/string.json#string.compiler.compile"]
+
+[[ability]]
+id = "string.compiler.set-view-data"
+upstream = "wpb/string-blade-compiler: setViewData() and compile() with the stored data"
+status = "diverged"
+reason = "The template is an argument of each render; the engine stores no view data."
+tests = ["conformance/cases/string.json#string.compiler.set-view-data"]
+
+[[ability]]
+id = "string.compiler.path"
+upstream = "wpb/string-blade-compiler: getCompiledPath(), setPath(), getPath(): sha1(cache_key).php"
+status = "diverged"
+reason = "There is no compiled path. StringTemplate::effective_cache_key gives the key PHP derives."
+tests = ["conformance/cases/string.json#string.compiler.path-explicit", "conformance/cases/string.json#string.compiler.path-random"]
+
+[[ability]]
+id = "string.compiler.is-expired"
+upstream = "wpb/string-blade-compiler: isExpired($viewData)"
+status = "diverged"
+reason = "Not a public method here. The engine applies the same rule (forced, no entry, TTL 0, age) when it decides to reuse a compiled template, and a test compares each decision with PHP's."
+tests = ["crates/oxblade-string/src/cache.rs::string_expiry_decisions_match_php", "conformance/cases/string.json#string.compiler.is-expired-fresh", "conformance/cases/string.json#string.compiler.is-expired-old"]
+
+[[ability]]
+id = "string.compiler.echo-format"
+upstream = "wpb/string-blade-compiler: setEchoFormat()"
+status = "diverged"
+reason = "Not ported. Escaping is the engine's."
+tests = ["conformance/cases/string.json#string.compiler.echo-format"]
+
+[[ability]]
+id = "string.compiler.custom-tags"
+upstream = "wpb/string-blade-compiler: setRawTags(), setContentTags(), setEscapeTags() (deprecated)"
+status = "diverged"
+reason = "Not ported. The engine's delimiters are fixed: {{ }}, {!! !!} and {{{ }}}."
+tests = ["conformance/cases/string.json#string.compiler.custom-tags"]
+
+[[ability]]
+id = "string.engine.get"
+upstream = "wpb/string-blade-compiler: CompilerEngine::get($path, $data)"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.engine.get"]
+
+[[ability]]
+id = "string.engine.delete-after-render"
+upstream = "wpb/string-blade-compiler: deleteViewCacheAfterRender and its setter (unused upstream)"
+status = "diverged"
+reason = "Nothing is written to disk, so there is no file to delete."
+tests = ["conformance/cases/string.json#string.engine.delete-after-render"]
+
+[[ability]]
+id = "string.provider"
+upstream = "wpb/string-blade-compiler: StringBladeServiceProvider::register()"
+status = "covered"
+tests = ["crates/oxblade-string/tests/laravel.rs::provider_resolves_one_shared_renderer_that_renders_strings"]
+
+[[ability]]
+id = "string.provider.bindings"
+upstream = "wpb/string-blade-compiler: rebinds view, view.finder, blade.compiler and view.engine.resolver"
+status = "diverged"
+reason = "The engine is its own service. It does not replace the framework's view factory or file compiler."
+tests = ["conformance/cases/string.json#string.provider.bindings"]
+
+[[ability]]
+id = "string.provider.engine-resolver"
+upstream = "wpb/string-blade-compiler: getEngineFromStringKey(), flushState(), flushStateIfDoneRendering()"
+status = "diverged"
+reason = "The engine keeps no state between renders, so there is nothing to flush and no resolver to ask."
+tests = ["conformance/cases/string.json#string.provider.engine-resolver-resolved", "conformance/cases/string.json#string.provider.engine-resolver-missing"]
+
+[[ability]]
+id = "string.provider.provides"
+upstream = "wpb/string-blade-compiler: provides()"
+status = "diverged"
+reason = "The provider is never deferred, so it does not list the services it provides."
+tests = ["conformance/cases/string.json#string.provider.provides"]
+
+[[ability]]
+id = "string.file-compiler.force"
+upstream = "wpb/string-blade-compiler: the file compiler's isExpired() honours the force switch"
+status = "diverged"
+reason = "File views belong to the application's own view engine. StringBlade::set_force_recompile covers string templates."
+tests = ["conformance/cases/string.json#string.file-compiler.force-direct"]
+
+[[ability]]
+id = "string.facade"
+upstream = "wpb/string-blade-compiler: the StringBlade facade (it throws on Laravel 13.45)"
+status = "covered"
+tests = ["crates/oxblade-string/tests/laravel.rs::provider_resolves_one_shared_renderer_that_renders_strings", "conformance/cases/string.json#string.facade"]
+
+[[ability]]
+id = "string.is-timestamp"
+upstream = "wpb/string-blade-compiler: StringView::is_timestamp()"
+status = "diverged"
+reason = "A date check unrelated to rendering. Not ported."
+tests = ["conformance/cases/string.json#string.is-timestamp"]
+
+[[ability]]
+id = "string.stale-content"
+upstream = "wpb/string-blade-compiler: a reused cache_key with changed content renders the old template until it expires"
+status = "diverged"
+reason = "A compiled template is reused only for the same content. A key whose template changed is compiled again, so an edit is seen at once."
+tests = ["crates/oxblade-string/tests/engine.rs::a_reused_key_never_serves_the_old_template", "crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.options.ttl-fresh"]
+
+# ---------------------------------------------------------------- wpb/string-blade-compiler: Blade in a string
+
+[[ability]]
+id = "blade.echo-escaped"
+upstream = "wpb/string-blade-compiler: {{ }} in a string template"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.echo-escaped"]
+
+[[ability]]
+id = "blade.echo-raw"
+upstream = "wpb/string-blade-compiler: {!! !!} prints any string unescaped"
+status = "diverged"
+reason = "A raw echo prints a field the application declared markup (render_with_markup) and fails on plain JSON data. PHP prints any string. The fixture matches for a declared field."
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "crates/oxblade-string/tests/engine.rs::markup_prints_as_it_is_and_plain_data_never_does", "conformance/cases/blade.json#blade.echo-raw"]
+
+[[ability]]
+id = "blade.echo-legacy"
+upstream = "wpb/string-blade-compiler: {{{ }}}"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.echo-legacy"]
+
+[[ability]]
+id = "blade.comments-verbatim"
+upstream = "wpb/string-blade-compiler: comments, @verbatim and escaped echo syntax"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.comments-verbatim"]
+
+[[ability]]
+id = "blade.conditionals"
+upstream = "wpb/string-blade-compiler: @if, @elseif, @else, @unless, @isset, @empty"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.conditionals-if", "conformance/cases/blade.json#blade.conditionals-unless-isset-empty"]
+
+[[ability]]
+id = "blade.loops"
+upstream = "wpb/string-blade-compiler: @for, @foreach, @forelse, @while, @break, @continue, @unset"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.loops-for", "conformance/cases/blade.json#blade.loops-foreach"]
+
+[[ability]]
+id = "blade.switch"
+upstream = "wpb/string-blade-compiler: @switch, @case, @default"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.switch-case"]
+
+[[ability]]
+id = "blade.sections"
+upstream = "wpb/string-blade-compiler: @section, @show, @yield, @parent, @append, @overwrite"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.sections-layout-parent"]
+
+[[ability]]
+id = "blade.stacks"
+upstream = "wpb/string-blade-compiler: @push, @stack, @once, @prepend"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.stacks"]
+
+[[ability]]
+id = "blade.includes"
+upstream = "wpb/string-blade-compiler: every include form and @each"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.includes-include", "conformance/cases/blade.json#blade.includes-each"]
+
+[[ability]]
+id = "blade.php-blocks"
+upstream = "wpb/string-blade-compiler: @php and <?php run PHP"
+status = "diverged"
+reason = "The engine has no PHP. A PHP block is a compile error."
+tests = ["crates/oxblade-string/tests/engine.rs::errors_carry_their_kind_location_and_template", "conformance/cases/blade.json#blade.php-blocks-directive"]
+
+[[ability]]
+id = "blade.helpers"
+upstream = "wpb/string-blade-compiler: @csrf, @method, @auth, @guest, @can, @env, @error and translations in a string template"
+status = "covered"
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::blade_group_matches_php",
+  "crates/oxblade-string/tests/engine.rs::the_request_supplies_session_errors_user_and_environment",
+  "conformance/cases/blade.json#blade.helpers-forms",
+  "conformance/cases/blade.json#blade.helpers-auth-can-env",
+  "conformance/cases/blade.json#blade.helpers-error",
+  "conformance/cases/blade.json#blade.helpers-translation",
+]
+
+[[ability]]
+id = "blade.json-js"
+upstream = "wpb/string-blade-compiler: @json and @js"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.json-js"]
+
+[[ability]]
+id = "blade.components"
+upstream = "wpb/string-blade-compiler: @component, slots and anonymous components with props"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.components-directive-slot", "conformance/cases/blade.json#blade.components-anonymous-props"]
+
+[[ability]]
+id = "blade.class-style"
+upstream = "wpb/string-blade-compiler: @class, @style and the boolean attribute directives"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.class-style-attributes"]
+
+[[ability]]
+id = "blade.debug"
+upstream = "wpb/string-blade-compiler: @dump and @dd"
+status = "diverged"
+reason = "The engine's @dump and @dd print their own format and do nothing unless the application turns them on. PHP prints var_dump output and @dd exits."
+tests = ["conformance/cases/blade.json#blade.debug-inactive"]
+
+[[ability]]
+id = "blade.errors"
+upstream = "wpb/string-blade-compiler: a missing variable, view or function; malformed syntax"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "crates/oxblade-string/tests/engine.rs::errors_carry_their_kind_location_and_template", "conformance/cases/blade.json#blade.errors-missing-variable", "conformance/cases/blade.json#blade.errors-missing-view"]
+
+[[ability]]
+id = "blade.unbalanced-echo"
+upstream = "wpb/string-blade-compiler: {{ $name } is printed as text"
+status = "diverged"
+reason = "An unbalanced echo is a compile error in the engine, with its line and column."
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.errors-unbalanced-echo"]
+
+[[ability]]
+id = "blade.expressions"
+upstream = "wpb/string-blade-compiler: PHP expressions in a template"
+status = "diverged"
+reason = "oxblade expressions are Rust-style: name for $name, == for ===, and no PHP functions. Every fixture holds the equivalent pair."
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.expressions"]
+
+# ---------------------------------------------------------------- flynsarmy/db-blade-compiler
+
+[[ability]]
+id = "db.render"
+upstream = "flynsarmy/db-blade-compiler: DbView::make($model, $data)->render()"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "crates/oxblade-string/tests/engine.rs::a_model_field_renders_with_only_the_data_in_scope", "conformance/cases/db.json#db.render"]
+
+[[ability]]
+id = "db.field"
+upstream = "flynsarmy/db-blade-compiler: the fourth argument of make() and field()"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "crates/oxblade-string/tests/engine.rs::a_model_field_renders_with_only_the_data_in_scope", "conformance/cases/db.json#db.field-argument", "conformance/cases/db.json#db.field-fluent"]
+
+[[ability]]
+id = "db.with"
+upstream = "flynsarmy/db-blade-compiler: the inherited with() and withFoo()"
+status = "diverged"
+reason = "The engine takes one data object instead of a view to call with() on. The fixture shows the same output."
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.with"]
+
+[[ability]]
+id = "db.config.default-field"
+upstream = "flynsarmy/db-blade-compiler: model_default_field, default content"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "crates/oxblade-string/tests/laravel.rs::provider_renders_the_configured_model_field", "conformance/cases/db.json#db.config.default-field-default", "conformance/cases/db.json#db.config.default-field-configured"]
+
+[[ability]]
+id = "db.config.model-property"
+upstream = "flynsarmy/db-blade-compiler: model_property, written on the model at render"
+status = "diverged"
+reason = "The engine never writes on the model. The field is an argument of the render."
+tests = ["conformance/cases/db.json#db.config.model-property"]
+
+[[ability]]
+id = "db.config.cache"
+upstream = "flynsarmy/db-blade-compiler: cache, default false"
+status = "covered"
+core = true
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "crates/oxblade-string/tests/engine.rs::database_templates_render_the_same_with_the_cache_on_or_off", "conformance/cases/db.json#db.config.cache-off", "conformance/cases/db.json#db.config.cache-on"]
+
+[[ability]]
+id = "db.cache.key"
+upstream = "flynsarmy/db-blade-compiler: getCompiledPath($model) is md5 of db_table_field_id"
+status = "covered"
+core = true
+tests = [
+  "crates/oxblade-string/tests/conformance.rs::db_group_matches_php",
+  "crates/oxblade-string/tests/engine.rs::a_model_field_renders_with_only_the_data_in_scope",
+  "crates/oxblade-string/src/db.rs::keys_match_php",
+  "conformance/cases/db.json#db.cache.key-ordinary",
+  "conformance/cases/db.json#db.cache.key-other-field",
+  "conformance/cases/db.json#db.cache.key-missing-id",
+]
+
+[[ability]]
+id = "db.cache.key-id-cast"
+upstream = "flynsarmy/db-blade-compiler: Eloquent casts an auto-incrementing model's key to an integer"
+status = "diverged"
+reason = "PHP reads $model->id through Eloquent, which turns \"A-2.0\" into 0 for an auto-incrementing model. The engine takes the id the model's DbTemplate::id returns, unchanged."
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.cache.key-punctuation"]
+
+[[ability]]
+id = "db.cache.expiry"
+upstream = "flynsarmy/db-blade-compiler: isExpired($model): cache off, no file, strtotime(updated_at) against the file's time"
+status = "diverged"
+reason = "Not a public method here. PHP never calls it while rendering (DbView recompiles every time). The engine applies the same rule with the cache switch on, and a test compares each decision with PHP's."
+tests = ["crates/oxblade-string/src/cache.rs::database_expiry_decisions_match_php", "conformance/cases/db.json#db.cache.expiry-older", "conformance/cases/db.json#db.cache.expiry-newer"]
+
+[[ability]]
+id = "db.compiler"
+upstream = "flynsarmy/db-blade-compiler: the compiler copies the application's tags, extensions and directives when constructed"
+status = "covered"
+tests = ["crates/oxblade-string/tests/engine.rs::registrations_reach_a_model_field", "conformance/cases/db.json#db.compiler-copied-directive"]
+
+[[ability]]
+id = "db.compiler.compile"
+upstream = "flynsarmy/db-blade-compiler: compile($model) writes the compiled file"
+status = "diverged"
+reason = "Nothing is written to disk."
+tests = ["conformance/cases/db.json#db.compiler.compile-direct"]
+
+[[ability]]
+id = "db.engine"
+upstream = "flynsarmy/db-blade-compiler: DbBladeCompilerEngine::getContent()"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.engine"]
+
+[[ability]]
+id = "db.provider"
+upstream = "flynsarmy/db-blade-compiler: the provider merges config and registers DbView"
+status = "covered"
+tests = ["crates/oxblade-string/tests/laravel.rs::provider_renders_the_configured_model_field", "conformance/cases/db.json#db.provider"]
+
+[[ability]]
+id = "db.provider.compiler"
+upstream = "flynsarmy/db-blade-compiler: the compiler binding with its storage path"
+status = "diverged"
+reason = "There is no compiler binding and no file cache, so no storage path."
+tests = ["conformance/cases/db.json#db.provider.compiler"]
+
+[[ability]]
+id = "db.provider.publishes"
+upstream = "flynsarmy/db-blade-compiler: publishes the config file and a .gitkeep"
+status = "diverged"
+reason = "Configuration is a Rust struct, and nothing needs a directory."
+tests = ["conformance/cases/db.json#db.provider.publishes"]
+
+[[ability]]
+id = "db.provider.provides"
+upstream = "flynsarmy/db-blade-compiler: provides() returns an empty list"
+status = "covered"
+tests = ["crates/oxblade-string/tests/laravel.rs::provider_renders_the_configured_model_field", "conformance/cases/db.json#db.provider.provides"]
+
+[[ability]]
+id = "db.facade"
+upstream = "flynsarmy/db-blade-compiler: the DbView facade"
+status = "covered"
+tests = ["crates/oxblade-string/tests/laravel.rs::provider_renders_the_configured_model_field", "conformance/cases/db.json#db.facade"]
+
+[[ability]]
+id = "db.array-access"
+upstream = "flynsarmy/db-blade-compiler: offsetExists, offsetGet, offsetSet, offsetUnset"
+status = "diverged"
+reason = "There is no view object. The data is an argument."
+tests = ["conformance/cases/db.json#db.array-access"]
+
+[[ability]]
+id = "db.render-callback"
+upstream = "flynsarmy/db-blade-compiler: render(callable $callback)"
+status = "diverged"
+reason = "The engine returns the string. Wrap it after the call."
+tests = ["conformance/cases/db.json#db.render-callback-wrap", "conformance/cases/db.json#db.render-callback-falsey"]
+
+[[ability]]
+id = "db.gather-data"
+upstream = "flynsarmy/db-blade-compiler: gatherData() merges shared data and renders Renderables"
+status = "diverged"
+reason = "Not ported as a method. PHP never calls it while rendering, so a database template has only the passed data in scope; the engine does the same, and the fixture shows both failing on a shared variable."
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.gather-data"]
+
+[[ability]]
+id = "db.nest"
+upstream = "flynsarmy/db-blade-compiler: nest($key, $view, $data) inserts a view's markup unescaped"
+status = "diverged"
+reason = "There is no view object to nest with. Render the view first and declare its markup."
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.nest"]
+
+[[ability]]
+id = "db.includes"
+upstream = "flynsarmy/db-blade-compiler: @include and @extends fail with Undefined variable $__env"
+status = "diverged"
+reason = "PHP evaluates a database template without a view factory. The engine resolves includes and layouts through its loader, as for a string template."
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.includes-include", "conformance/cases/db.json#db.includes-extends"]
+
+[[ability]]
+id = "db.missing-field"
+upstream = "flynsarmy/db-blade-compiler: a model without the field renders an empty string"
+status = "diverged"
+reason = "A missing field is an error (ErrorKind::MissingField). PHP renders nothing and only notes a deprecation."
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "crates/oxblade-string/tests/engine.rs::a_model_field_renders_with_only_the_data_in_scope", "conformance/cases/db.json#db.missing-field"]
+
+[[ability]]
+id = "db.field-type"
+upstream = "flynsarmy/db-blade-compiler: a field that is not a string throws a TypeError"
+status = "covered"
+tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.field-type"]
+
+[[ability]]
+id = "db.storage-directory"
+upstream = "flynsarmy/db-blade-compiler: compiled files need storage/app/db-blade-compiler/views"
+status = "diverged"
+reason = "Nothing is written to disk, so no directory has to exist."
+tests = ["conformance/cases/db.json#db.storage-directory-missing"]
