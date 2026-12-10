@@ -1,49 +1,73 @@
 # Caching
 
-A compiled template is reused while its key and its content are the same and its reuse time has
-not passed. PHP writes each compiled template to a file; this crate holds it in memory.
+How a compiled template is reused, and when it is compiled again. PHP writes each compiled
+template to a file; this crate holds compiled templates in memory, one per cache key.
 
 ## Keys
 
 | Template | Key |
 | --- | --- |
-| String, with a key | The `cache_key` given: `StringTemplate::with_cache_key`. |
+| String, with a key | The `cache_key` you give: `StringTemplate::with_cache_key`. At most 1024 bytes; a longer key is refused when the template is rendered. |
 | String, without a key | `md5` of the template, as PHP derives it; `md5('_empty_template_')` for an empty template or `"0"`. |
-| Model field | `md5('db_' . table . '_' . field . '_' . id)`, lower-cased, with `-` and `.` replaced by `_`, as PHP's `getCompiledPath` derives it. |
+| Model field | `md5(strtolower(str_replace(['-', '.'], '_', 'db_' . table . '_' . field . '_' . key)))`, PHP's `getCompiledPath`. Only ASCII letters are lower-cased. |
 
 `StringTemplate::effective_cache_key` and `db_cache_key` return these strings.
 
-## Reuse rules
+## One entry per key, checked by content
 
-PHP's rules decide when a compiled template is compiled again:
+PHP keeps one compiled file per key and never compares content: a reused key with a changed
+template renders the old template until its reuse time ends. Here an entry stores a digest of
+the template as it was given and as the engine prepared it, with its source hooks and template
+directives applied. A render reuses the entry only when both are the same. An edited template
+is therefore seen at once under any key.
 
-- `setForceTemplateRecompile(true)` makes every render compile. Here: `StringBlade::set_force_recompile`.
-- A reuse time of zero compiles on every render.
-- Without a compiled template for the key, it is compiled.
-- Otherwise the template is reused until its reuse time has passed since it was compiled.
+## When a string template is compiled again
 
-The reuse time of a string template is its own (`StringTemplate::with_expires_after`), or the
-engine's default: 300 seconds, as PHP's `blade.secondsTemplateCacheExpires`. Set the default
-with `CacheOptions::with_default_expires`; the Laravel provider reads
-`STRING_BLADE_CACHE_TIMEOUT`.
+A render reuses the key's entry unless one of PHP's rules says it is expired:
 
-For a model field, the `cache` setting of `DbOptions` decides whether the compiled template is
-reused at all. In PHP the setting changes only what `isExpired()` reports, and `DbView` rewrites
-its file on every render either way, so the output is the same.
+- `setForceTemplateRecompile(true)` makes renders compile again. Here: `StringBlade::set_force_recompile`.
+- A reuse time of zero compiles on every render: the template's own (`StringTemplate::with_expires_after`), or else the engine's default.
+- The key has no entry, or holds other content.
+- The entry's age has reached the reuse time: PHP's `time() >= filemtime + secondsTemplateCacheExpires`.
 
-`StepClock` gives the engine a clock the test moves, so a reuse time can be tested without
-waiting. Times are whole seconds, as in PHP.
+The engine's default reuse time is 300 seconds, PHP's `blade.secondsTemplateCacheExpires`:
+`CacheOptions::with_default_expires`, or `STRING_BLADE_CACHE_TIMEOUT` with the Laravel provider.
+Times are whole seconds, as in PHP.
 
-## One difference: an edit is always seen
+`StringBlade::compiles` is how many templates the engine has compiled. The tests of the reuse
+rules count compiles through it.
 
-PHP keeps one compiled file per key and never compares content. A reused key with a changed
-template renders the **old** template until its reuse time ends. This crate stores the digest of
-the template with its compiled form and reuses it only for the same content, so an edited
-template is seen at once under any key.
+## oxblade's own program
+
+oxblade keeps the program of the last template it rendered under `<string>`. A render whose
+source is byte-identical to the previous render's takes that program without asking this crate:
+it compiles nothing, whatever the key, the reuse time or the force switch say. The output is
+the same, because the program is. After a different template, the rules above apply again.
+
+Rendering the same unchanged template again and again is therefore the cheap case: one compile.
+
+## Model fields
+
+`DbOptions::with_cache` decides whether a compiled model field may be reused:
+
+- On: the entry is reused while the content is the same and the row's `updated_at` is older
+  than the entry. PHP's rule is `strtotime($model->updated_at) >= filemtime`: a row updated at
+  the entry's own second is expired. A successful render dates the entry as of that render, as
+  PHP rewrites its compiled file on every render. A row without `updated_at` is never expired.
+- Off, the default: the template is compiled again on every render.
+
+In PHP the setting changes only what `isExpired()` reports. `DbView` rewrites its compiled file
+on every render either way, so PHP's output is the same with the switch on or off.
 
 ## Size
 
-The cache holds at most 256 compiled templates and 8 MiB of template source, least recently
-used first: `CacheOptions::with_max_entries` and `with_max_bytes`. A template larger than the
-byte limit is compiled on every render and not kept. The engine keeps one further compiled
-template. Memory does not grow with the number of distinct templates an application renders.
+The cache holds at most 256 compiled templates and 8 MiB of template source, keys included,
+least recently used first: `CacheOptions::with_max_entries` and `with_max_bytes`. A template
+larger than the byte limit is compiled on every render and not kept. Memory does not grow with
+the number of distinct templates an application renders.
+
+## Threads
+
+One template is compiled at a time per engine, so concurrent renders cannot multiply the work.
+A render takes the program it uses together with the checks that admit it, under the cache's
+lock, so another render replacing the key's entry in between cannot change what it renders.

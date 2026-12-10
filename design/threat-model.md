@@ -1,30 +1,34 @@
 # Threat model
 
-Who can make this package do something bad, and what stops them. Read it with the crate
-docs (`src/lib.rs`) and `decisions/0001-trusted-templates-only.md`.
+Who can make this package do something bad, and what stops them. Read it with the crate docs
+(`crates/oxblade-string/src/lib.rs`) and the decisions in `decisions/`.
 
 ## What the package does
 
-It hands a Blade template to the oxblade engine and returns the HTML. A template is a string
-(`StringTemplate`) or a model field (`DbTemplate`). The engine is an oxblade `Environment`
-with its own registrations, over a loader the application chooses.
+It hands a Blade template to the oxblade engine and returns the HTML. It has two engines:
+
+- `StringBlade` renders templates the application trusts, from a string (`StringTemplate`) or
+  a model field (`DbTemplate`), on an oxblade `Environment` with its own registrations, over a
+  loader the application chooses.
+- `RestrictedBlade` renders templates from authors the application does not trust, on oxblade's
+  `RestrictedEnvironment` under `RestrictedPolicy::v1`.
 
 ## Assets
 
-- The server: its files, secrets, database and anything reachable from Rust code the template
-  can call.
+- The server: its files, secrets, database and anything reachable from Rust code a template can
+  call.
 - The application's data: what a template can read, and what it prints.
 - Availability: CPU, memory and time of the process.
 
 ## Trust boundaries
 
-| Input | Trust | Why |
+| Input | On `StringBlade` | On `RestrictedBlade` |
 | --- | --- | --- |
-| The template source | **Trusted. It is code.** | As in PHP: it decides what runs and what is printed. oxblade expressions are narrower than PHP (no `eval`, no filesystem), but a template calls every helper registered on the engine and includes every view the loader finds. |
-| View data | Untrusted values | `{{ }}` escapes them. A field is printed as markup only when the application declares it with `render_with_markup`, or by a raw echo. |
-| Views behind the loader | The application's | Files under `resources/views`, or whatever loader the application passes. |
-| A model field | Trusted. It is a template. | Same as a template source. |
-| The PHP fixtures | Data only | JSON written by the oracle; read by tests. |
+| The template source | Trusted. It is code. | Untrusted. Admitted by the policy before anything runs. |
+| View data | Untrusted values. `{{ }}` escapes them; a field is markup only when declared, or through the four constructs below. | Untrusted values. Always HTML-escaped. |
+| Views behind the loader | The application's files. | None: no loader. |
+| A model field | Trusted. It is a template. | Untrusted, if the application renders it here. |
+| The request passed with `render_with_request` | The application's values; not measured against the data limit. | None: no request. |
 
 ## Attackers and controls
 
@@ -33,98 +37,115 @@ with its own registrations, over a loader the application chooses.
 Goal: markup injection (cross-site scripting) through a value a template prints.
 
 - `{{ value }}` escapes HTML, including existing entities (double encoding, as PHP's `e()`).
-- A raw echo (`{!! value !!}`) of plain JSON data is a **render error**. PHP prints any string
-  raw; here raw output needs a field the application declared markup in the same call.
-- `render_with_markup` prints the declared field as it is, also through `{{ }}`. The
-  application sanitizes it first when its origin is not trusted.
+- A raw echo (`{!! value !!}`) of plain JSON data is a render error. PHP prints any string raw.
+- `render_with_markup` prints a declared field as it is, also through `{{ }}` and a raw echo.
+  The application sanitizes it first when its origin is not trusted.
+- Four constructs print without escaping on `StringBlade`: a raw echo and an escaped echo of a
+  declared field, `@lang` and `@choice` (the translation, as Laravel's directives do), and
+  `@json` and `@js` (encoded text). Each is listed in `docs/security.md`; the `render` fuzz
+  target holds a canary that no other spelling may print.
+- On `RestrictedBlade` a raw echo is refused and every echo escapes. The `restricted` fuzz
+  target holds the same canary.
 - Data is JSON only. It cannot carry a callable or an object with methods into the template.
 
 ### 2. Someone who controls the template
 
-**Out of scope for 0.1, and documented as such**: a template is code, as in both PHP packages.
-Render only templates you trust. Content from untrusted authors is not supported until oxblade
-ships its restricted policy ([bowerbird-si/oxblade#78](https://github.com/bowerbird-si/oxblade/issues/78));
-a later release of this crate builds a restricted engine on it.
-
-What limits such an author anyway:
-
-- No PHP. `@php` and `<?php` are compile errors in oxblade.
-- No files are written. PHP's packages write compiled files to `storage/framework/views` and
-  `storage/app/db-blade-compiler/views`; a template cannot name or reach a path here.
-- Only what the application registered is callable: helpers, directives, conditions and
-  components on this engine, plus oxblade's built-ins. The engine does not inherit the
-  application's other services.
-- Includes and layouts resolve through the loader and nothing else.
-- `@dump` and `@dd` do nothing unless the application turns debug directives on.
+- On `StringBlade` the template is code, as in both PHP packages. The documentation says so at
+  every introduction of the engine. What limits such an author anyway:
+  - No PHP. `@php` and `<?php` are compile errors in oxblade.
+  - No files are written. PHP's packages write compiled files under `storage`; a template
+    cannot name or reach a path here.
+  - Only what the application registered is callable, plus oxblade's built-ins. The engine
+    does not inherit the application's other services.
+  - Includes and layouts resolve through the loader and nothing else.
+  - `@dump` and `@dd` do nothing unless the application turns oxblade's debug directives on.
+- On `RestrictedBlade` the policy decides before anything runs. Accepted: literal text,
+  escaped and legacy echoes of scalars, `@if` and `@unless`, `@foreach` and `@forelse` over an
+  array of the data, five inline boolean directives, and expressions of literals, fields,
+  indexes, `!`, `??`, `&&`, `||`, `==` and `!=`. Refused: everything else, with a location.
+  The crate adds no registration and no allow-list to the policy.
+- Restricted mode is not a sanitizer: the template's literal text is markup.
 
 ### 3. Someone who can make the application render a large or hostile input
 
-Goal: denial of service. Every render is bounded before and during execution:
+Goal: denial of service. Every render is bounded before and during execution.
 
-| Bound | Default | Checked |
+| Bound on `StringBlade` | Default | Checked |
 | --- | --- | --- |
-| Template source | 256 KiB | Before anything is parsed (`ErrorKind::Limit`). |
-| Data, as JSON | 256 KiB | Before parsing, with a writer that stops at the limit instead of copying the data. |
-| Data nesting | 64 levels | Before parsing. |
+| Template source | 256 KiB | Before anything is copied, hashed or parsed (`ErrorKind::Limit`). |
+| Data, as JSON | 256 KiB | Before anything reads the data recursively, with a writer that stops at the limit. |
+| Data nesting | 64 levels | By a walk that does not recurse, before serialization. |
+| Data entries | 100 000 | By the engine. |
 | Output | 1 MiB | By the engine, per render. |
 | Loop iterations | 20 000 | By the engine. |
-| Collection size | 100 000 | By the engine. |
 | View depth | 64 | By the engine. |
-| Evaluation work | 2^27 work units | By the engine's work meter. The crate always sets the limit; plain oxblade leaves work unlimited in 0.3.x. |
+| Evaluation work | 2^27 work units | By the engine's work meter. `with_work` refuses oxblade's unlimited value. |
 
-- Compiles are serialized: one at a time per engine, so concurrent renders cannot multiply
-  compile work.
-- The compiled-template cache holds at most 256 entries and 8 MiB of template source, least
-  recently used first. The engine keeps one further entry. Memory does not grow with the number
-  of distinct templates rendered.
-- The root template is served once per render; a template cannot include the engine's own
-  root name to recurse into itself beyond the depth limit.
-- A model field that is missing is an error, not an empty render.
+| Bound on `RestrictedBlade` | Checked |
+| --- | --- |
+| Template source | At most 64 KiB, by the policy. |
+| Data | At most 4096 entries, by the policy. |
+| Preparation, compile and evaluation | Finite phase budgets, by the policy. |
+
+- The data check runs two passes: a walk without recursion that stops at the first value past
+  the depth limit or as soon as a lower bound of the JSON size passes the limit, then the exact
+  size through a writer that stops at the limit. The recursion of the second pass is bounded by
+  the first. Parsing JSON from text is the caller's step, and `serde_json` limits its own depth.
+- Compiles run one at a time per engine, on every path the engine compiles by, so concurrent
+  renders cannot multiply the work.
+- The compiled-template cache holds at most 256 entries and 8 MiB of template source with their
+  keys, least recently used first. A template over the byte limit is compiled on every render
+  and not kept. oxblade keeps one further program per view name.
+- Views the template includes come from the application's loader and are not under the
+  template size limit. Their number is the number of views the loader can name.
+- The request passed with `render_with_request` is not under the data limit. The engine meters
+  its copies as work.
+
+What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
+defaults on `StringBlade`:
+
+| Template | Stopped by | CPU time |
+| --- | --- | --- |
+| Sort an array of 60 000 numbers in a loop | work | 3.1 to 3.4 seconds |
+| Upper-case two 128 KiB strings and compare them, in a loop | work | 1.6 to 1.8 seconds |
+| Replace inside a 128 KiB string, in a loop | work | 0.8 seconds |
+| Compare two 128 KiB strings in a loop | work | 7 to 11 milliseconds |
+| Compare a 255 KiB string with itself in a loop | work | about 3.3 milliseconds |
+| Concatenate five 128 KiB strings in a loop | work | 4 to 5 milliseconds |
+| Write a 128 KiB string on every iteration | output | about 3 milliseconds |
+| Compile a template at the size limit | nothing | 4 to 35 milliseconds |
+| A listing page: 1000 items, each with 5 tags | nothing | 1.2 milliseconds; it needs 1/4681 of the work budget |
+| Data of 523 KB | data size | about 0.13 milliseconds, before any render |
+
+On `RestrictedBlade`, inside its ceilings: a three-deep loop over 4096 items was stopped in
+0.2 milliseconds, and a template at the size limit made of echoes in 0.4 milliseconds.
 
 The limits are a documented difference from PHP, which has none.
 
-The work limit is the one that bounds a loop comparing large values, because the engine does
-not weigh a comparison by the length of its operands
-([bowerbird-si/oxblade#113](https://github.com/bowerbird-si/oxblade/issues/113)). Measured in a
-release build: a loop of 100 000 iterations comparing a 1 MiB string takes 383 seconds with no
-work limit, 4.2 seconds with oxblade's `RECOMMENDED_WORK_LIMIT` (2^30), and 0.6 seconds with
-this crate's 2^27. A listing page of 1000 items with a nested loop passes with more than eight
-times the default budget. Each application decides whether half a second of worst-case CPU per
-render is acceptable; `Limits::with_work` and `Limits::with_data_bytes` lower it further.
+### 4. Someone who controls the cache key
 
-## The cache
+Goal: make the engine render another template, or grow its memory.
 
-- One entry per cache key, as PHP keeps one file. An entry is reused only when the SHA-256 of
-  the template equals the entry's. PHP serves the old template under a reused key until it
+- A key is reused only for the same content: the digest covers the template as given and as
+  the engine prepared it (decision 7). PHP serves the old template under a reused key until it
   expires; this crate never does.
 - Keys derived from PHP's recipes use MD5, to reproduce PHP's strings. MD5 is not used for
   anything that needs a secure hash; a collision cannot make the engine render another
   template, because the content digest is checked.
-- The clock is injectable so the age rules are tested at their boundaries; whole seconds, as PHP.
-
-## Dependencies
-
-- `oxblade` 0.3: the engine. Its own limits and threat model apply.
-- `md-5` and `sha2` (RustCrypto): key strings and the content digest.
-- `laravel-rust` 0.2, optional, for the service provider.
-- Advisories are checked by `cargo-deny` in `scripts/kit ci` and in the kit's daily run.
+- A key given by the application is at most 1024 bytes, and its bytes count against the cache's
+  byte limit. A template over the size limit is refused before any key is derived from it.
+- A render takes the program it uses under the cache's lock with the checks that admit it, and
+  refreshes only the entry it rendered.
+- A model field that is missing is an error, not an empty render.
 
 ## Fuzz targets
 
-`fuzz/` holds one target per parser of untrusted-shaped input, with a committed corpus:
+`fuzz/` has four `cargo-fuzz` targets with committed seeds; `fuzz/README.md` has the commands
+and the counts of the last run, on 2026-12-10: `render`, `restricted`, `limits` and
+`cache_keys`, each 90 seconds, without a crash, a timeout or a failed invariant.
 
-| Target | Input | Invariants |
-| --- | --- | --- |
-| `render` | Arbitrary template and JSON data | No panic. Output is at most the output limit. A failure is one of the crate's errors. |
-| `limits` | Templates built by nesting, repetition, loops and long chains; data nested deeply or padded | No panic and no hang. Oversized templates are `TemplateBytes`; oversized or deep data is `DataBytes` or `DataDepth`. |
-| `cache_keys` | Arbitrary table, field, id and template | Keys are 32 hex characters or the key given; the same input gives the same key. |
+## Dependencies
 
-Run them with the commands in `fuzz/README.md`.
-
-## What this model does not cover
-
-- Making a hostile author's output safe for other users' browsers. A template's own markup is
-  emitted as written. Sanitize or isolate that output elsewhere.
-- The application's helpers, directives and components. They are code the template can call;
-  review them like any code that handles untrusted data.
-- The view files behind the loader.
+`oxblade` renders; `serde_json` holds the data; `md-5` derives PHP's key strings; `sha2`
+checks content; `laravel-rust` is optional, for the provider. `deny.toml` allows one licence
+exception, the Unicode data of `finl_unicode`, which the engine's Markdown support uses.

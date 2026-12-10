@@ -28,3 +28,8 @@ decided the engine will own the boundary: a built-in restricted policy, designed
   what a template can cost.
 - The restricted engine can be added without breaking changes: it is a new type, and the
   existing engine keeps its contract.
+
+## Update, 2026-12-10
+
+oxblade 0.4 shipped the restricted policy. [Decision 6](0006-restricted-engine.md) adds the
+restricted engine on it; the first two decisions above still hold for `StringBlade`.

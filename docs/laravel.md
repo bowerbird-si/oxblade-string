@@ -26,13 +26,16 @@ let blade = app.resolve::<StringBlade<FilesystemLoader>>().await;
 let html = blade.render_str("Hello {{ name }}", &serde_json::json!({ "name": "Ada" }))?;
 ```
 
-The provider registers one `Arc<StringBlade<FilesystemLoader>>`. Resolving it twice gives the
-same engine. Its templates include views under `resources/views`, as `.blade.html` files.
+The provider registers one `StringBlade<FilesystemLoader>` in the container. Resolving it
+again gives the same engine. Its templates include views under `resources/views`, as
+`.blade.html` files. [Caching](caching.md), [database templates](database-views.md) and
+[Security](security.md) describe what that engine does.
 
 ## Configuration
 
 `StringBladeConfig` takes the place of PHP's `config/blade.php` and
-`config/db-blade-compiler.php`. Set it in the application's configuration hook:
+`config/db-blade-compiler.php`. Set the section in the application's configuration hook; the
+provider supplies it only when the application has not:
 
 ```rust
 use std::time::Duration;
@@ -62,23 +65,30 @@ let app = laravel::Application::configure()
 ## Environment
 
 When the application does not set `StringBladeConfig`, the provider reads
-`STRING_BLADE_CACHE_TIMEOUT`: a non-negative whole number of seconds, as PHP's
-`config/blade.php` does. A missing, empty or unreadable value gives the 300 second default.
+`STRING_BLADE_CACHE_TIMEOUT`: a non-negative whole number of seconds.
 
-```text
+```dotenv
 STRING_BLADE_CACHE_TIMEOUT=600
 ```
 
-An application's configuration wins over the environment.
+This is a deliberate difference from PHP. PHP's `config/blade.php` returns `env()` as it is,
+and its string compiler treats a value it cannot use as zero, which compiles on every render.
+Here a missing, empty or unreadable value gives the default of 300 seconds, and zero has to be
+written out. An application's configuration wins over the environment.
 
 ## What the provider does not do
 
-PHP's packages replace the application's view factory, so a string template shares the
-application's compiler, finder and shared data. In Laravel for Rust 0.2 an engine receives a
-template only after the framework resolved a view file, so a package cannot hand the
-application's Blade engine an in-memory source. The engine registered here keeps its own
-registrations: register helpers, directives, conditions and components on it, as PHP's string
-compiler is a separate instance too.
+PHP's `wpb/string-blade-compiler` replaces the application's view factory, so a string template
+shares the application's compiler, view finder and shared data. `flynsarmy/db-blade-compiler`
+replaces none of them. In Laravel for Rust 0.2 an engine receives a template only after the
+framework resolved a view file, so a package cannot hand the application's Blade engine an
+in-memory source.
+
+The engine the provider registers keeps its own registrations: it has no helpers, directives,
+conditions or components beyond oxblade's built-ins, and nothing can be added to it after it is
+built. To register any, leave out the provider, build an engine with `StringBlade::builder` as
+in [Getting started](getting-started.md#register-what-templates-may-call), and register it in
+the container from a provider of your own, as the same type, `StringBlade<FilesystemLoader>`.
 
 When the framework can render an in-memory view source through the application's engine, a
 later release will offer that path.

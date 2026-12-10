@@ -1,0 +1,56 @@
+tagline = "Blade templates from strings and model fields with oxblade, with a restricted engine for untrusted authors"
+lead = "A Rust port of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler`, tested against 157 fixtures that PHP itself generates. `StringBlade` renders a template you trust from a string or a model field, with PHP's cache keys and reuse rules, a bounded cache and limits on every render. `RestrictedBlade` renders a template from an author you do not trust as a small, fixed language over the data it is given."
+install = "cargo add oxblade-string --git https://github.com/bowerbird-si/oxblade-string"
+
+[[feature]]
+title = "What the PHP packages give"
+text = "A string template includes the application's views, extends layouts, and uses the directives, conditions, components and helpers registered on the engine. Cache keys are PHP's: `md5` of the template, the key you give, or the database package's recipe."
+
+[[feature]]
+title = "A restricted engine for untrusted templates"
+text = "`RestrictedBlade` runs a template under oxblade's restricted policy: escaped echoes, conditions and loops over the data, and nothing else. Raw echoes, `@php`, every function call, includes and components are refused before anything runs."
+
+[[feature]]
+title = "One checked cache"
+text = "A key is reused only for the same content, so an edited template is seen at once where PHP serves the old one until its reuse time ends. Compiles run one at a time per engine, and the cache is bounded in entries and bytes."
+
+[[feature]]
+title = "Limits on every render"
+text = "A template is at most 256 KiB, its data 256 KiB and 64 levels deep, and a render writes at most 1 MiB, loops 20 000 times and does 2^27 units of evaluation work."
+
+[[feature]]
+title = "Markup only by declaration"
+text = "A raw echo prints a field the application declares with `render_with_markup`, and fails on plain data. `@php` and `<?php` are compile errors."
+
+[[feature]]
+title = "Laravel for Rust"
+text = "The `laravel` feature registers the engine as a service, configured from `StringBladeConfig` or `STRING_BLADE_CACHE_TIMEOUT`."
+
+[[example]]
+title = "Render a string"
+text = "`{{ }}` escapes. Templates use oxblade's Rust-style expressions: `{{ name }}`, not `{{ $name }}`."
+lang = "rust"
+code = '''
+use oxblade::loader::MemoryLoader;
+use oxblade_string::StringBlade;
+
+let blade = StringBlade::builder(MemoryLoader::new()).build()?;
+let html = blade.render_str("Hello {{ name }}", &serde_json::json!({ "name": "Ada" }))?;
+assert_eq!(html, "Hello Ada");
+'''
+
+[[example]]
+title = "Render a template its reader wrote"
+text = "The restricted engine escapes every value of the data and refuses code."
+lang = "rust"
+code = '''
+use oxblade_string::RestrictedBlade;
+
+let blade = RestrictedBlade::new();
+let html = blade.render_str(
+    "Hello {{ name }}, you have {{ items.count }} items.",
+    &serde_json::json!({ "name": "<Ada>", "items": { "count": 3 } }),
+)?;
+assert_eq!(html, "Hello &lt;Ada&gt;, you have 3 items.");
+assert!(blade.render_str("{!! name !!}", &serde_json::json!({ "name": "x" })).is_err());
+'''
