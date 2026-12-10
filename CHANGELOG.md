@@ -6,7 +6,18 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
+### Fixed
+
+- The manifest keeps five keywords, the most crates.io accepts. This is the first version on
+  crates.io. 0.1.0 was tagged as `v0.1.0` but never published, because its manifest had seven
+  keywords.
+
 ## [0.1.0] - 2026-12-10
+
+Tagged as `v0.1.0`, never published to crates.io: its manifest had too many keywords. The
+first version on crates.io is 0.1.1.
 
 ### Added
 
