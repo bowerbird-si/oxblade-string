@@ -27,9 +27,9 @@ const DEFAULT_FIELD: &str = "content";
 /// - Expressions of literals, fields of the data and loop items, `!`, `??`, `&&`, `||`,
 ///   `==` and `!=`.
 ///
-/// A field or an index that is not there is an error, unless the lookup is optional:
-/// `a?.b` and `items[3]?.x` give null for what is missing, so `{{ a?.b }}` prints nothing
-/// and `{{ a?.b ?? 'none' }}` prints the fallback.
+/// A field or an index that is not there is an error, unless the lookup is optional or `??`
+/// follows it. `a?.b` and `items[3]?.x` give null for what is missing, so `{{ a?.b }}` prints
+/// nothing; `{{ a?.b ?? 'none' }}` and `{{ missing ?? 'none' }}` print the fallback.
 ///
 /// Everything else is refused: raw `{!! … !!}`, `@php`, `@let` and `@code`, every function
 /// and method call, `@include`, components, sections, `@for` and `@while`, arithmetic.

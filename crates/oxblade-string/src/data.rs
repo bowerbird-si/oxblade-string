@@ -17,9 +17,9 @@ pub type Markup<'a> = &'a [(&'a str, &'a str)];
 ///
 /// The data must be a JSON object. Its depth and its size are checked before anything reads
 /// it recursively, so a value built in memory is refused however deep it is. The size is
-/// the length of its JSON form, keys included, plus the name and the text of each markup
-/// entry. It is measured without copying the data: a walk keeps a lower bound and stops at
-/// the limit, then a writer stops at the first byte over it. A markup entry replaces a
+/// the length of its JSON form, keys included, plus, for each markup entry, its name, its
+/// text and one byte. It is measured without copying the data: a walk keeps a lower bound and
+/// stops at the limit, then a writer stops at the first byte over it. A markup entry replaces a
 /// field of the data or adds it, as a trusted value an escaped echo still escapes and a
 /// raw echo prints as it is.
 pub(crate) fn prepare<'a>(
@@ -46,27 +46,41 @@ pub(crate) fn prepare<'a>(
 /// The largest whole number the engine prints as it is.
 const LARGEST_INTEGER: i64 = i64::MAX;
 
-/// Refuses a whole number the engine would not print as it is. oxblade prints an integer
-/// above the signed 64-bit range through a float, which loses its last digits.
-fn check_number(number: &serde_json::Number) -> Result<(), Error> {
-    if number.as_i64().is_none() && number.as_u64().is_some() {
-        return Err(Error::new(ErrorKind::InvalidData(format!(
-            "an integer in the data is above {LARGEST_INTEGER}, the largest the engine prints as it is"
-        ))));
-    }
-    Ok(())
+/// Whether a JSON number prints as it is.
+///
+/// `is_i64` covers every integer up to `i64::MAX`, and `is_f64` a float. The rest are
+/// integers above the signed 64-bit range, which oxblade prints through a float, and
+/// integers beyond what a `u64` holds, which only a caller's `arbitrary_precision` feature
+/// lets `serde_json` hold.
+fn prints_exactly(is_i64: bool, is_f64: bool) -> bool {
+    is_i64 || is_f64
 }
 
-/// Refuses a whole number anywhere in the data that the engine would not print as it is.
-/// The walk does not recurse, so it is safe on a value built in memory.
+/// Refuses a number the engine would not print as it is.
+fn check_number(number: &serde_json::Number) -> Result<(), Error> {
+    if prints_exactly(number.is_i64(), number.is_f64()) {
+        return Ok(());
+    }
+    Err(Error::new(ErrorKind::InvalidData(format!(
+        "an integer in the data is above {LARGEST_INTEGER}, the largest the engine prints as it is"
+    ))))
+}
+
+/// Refuses, anywhere in the data, a number the engine would not print as it is. The walk
+/// keeps one frame per open container, so its own memory follows the depth of the data and
+/// not its width, and it does not recurse.
 pub(crate) fn check_numbers(data: &Json) -> Result<(), Error> {
-    let mut stack = vec![data];
-    while let Some(value) = stack.pop() {
-        match value {
-            Json::Number(number) => check_number(number)?,
-            Json::Array(items) => stack.extend(items),
-            Json::Object(fields) => stack.extend(fields.values()),
-            _ => {}
+    type Values<'a> = Box<dyn Iterator<Item = &'a Json> + 'a>;
+    let mut frames: Vec<Values<'_>> = vec![Box::new(std::iter::once(data))];
+    while let Some(frame) = frames.last_mut() {
+        match frame.next() {
+            None => {
+                frames.pop();
+            }
+            Some(Json::Number(number)) => check_number(number)?,
+            Some(Json::Array(items)) => frames.push(Box::new(items.iter())),
+            Some(Json::Object(fields)) => frames.push(Box::new(fields.values())),
+            Some(_) => {}
         }
     }
     Ok(())
@@ -77,10 +91,11 @@ pub(crate) fn check_numbers(data: &Json) -> Result<(), Error> {
 ///
 /// The first pass walks the value without recursion. It stops at the first value past the
 /// depth limit, and as soon as a lower bound of the JSON size passes the byte limit: every
-/// value takes at least one byte and every entry of a container one more. A container's
-/// entries are counted before any of them is queued, so a wide value is refused without
-/// holding its width. The second pass measures the exact size, with a writer that stops at
-/// the limit; the depth is bounded by then, so its recursion is too.
+/// value takes at least one byte, every entry of a container one more, and a string its
+/// own length. A container's entries are counted before a key is read or a child is
+/// queued, so a wide value is refused without holding its width, and what the walk queues
+/// never exceeds what the limit admits. The second pass measures the exact size, with a
+/// writer that stops at the limit; the depth is bounded by then, so its recursion is too.
 fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error> {
     let limit = limits.data_bytes() as u128;
     // A markup entry takes its name, its text and its entry in the map.
@@ -103,6 +118,12 @@ fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error
         }
         match value {
             Json::Number(number) => check_number(number)?,
+            Json::String(text) => {
+                lower = lower.saturating_add(text.len() as u128);
+                if lower > limit {
+                    return Err(limits.exceeded(LimitKind::DataBytes));
+                }
+            }
             Json::Array(items) => {
                 lower = lower.saturating_add(items.len() as u128);
                 if lower > limit {
@@ -112,11 +133,14 @@ fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error
             }
             Json::Object(fields) => {
                 lower = lower.saturating_add(fields.len() as u128);
-                for name in fields.keys() {
-                    lower = lower.saturating_add(name.len() as u128);
-                }
                 if lower > limit {
                     return Err(limits.exceeded(LimitKind::DataBytes));
+                }
+                for name in fields.keys() {
+                    lower = lower.saturating_add(name.len() as u128);
+                    if lower > limit {
+                        return Err(limits.exceeded(LimitKind::DataBytes));
+                    }
                 }
                 stack.extend(fields.values().map(|item| (item, depth + 1)));
             }
@@ -264,6 +288,29 @@ mod tests {
         let edges = serde_json::json!({ "max": i64::MAX, "min": i64::MIN, "f": 1.5 });
         assert!(prepare(&edges, &[], &Limits::default()).is_ok());
         assert!(check_numbers(&edges).is_ok());
+    }
+
+    /// The rule on its own, so that a case only a caller's feature can produce is covered:
+    /// an integer that fits neither a `u64` nor an `i64` is not exact.
+    #[test]
+    fn a_number_is_exact_as_a_signed_integer_or_a_float() {
+        assert!(prints_exactly(true, false));
+        assert!(prints_exactly(false, true));
+        assert!(!prints_exactly(false, false));
+    }
+
+    /// A caller may enable `serde_json`'s `arbitrary_precision` feature, which this crate's
+    /// tests enable too. An integer beyond `u64::MAX` then stays an integer, and is refused
+    /// like the others: the engine would print it through a float.
+    #[test]
+    fn integers_beyond_the_unsigned_range_are_refused() {
+        let data: Json = serde_json::from_str(r#"{"n": 18446744073709551616}"#).unwrap();
+        let number = data["n"].as_number().unwrap();
+        assert!(number.as_u64().is_none() && number.as_i64().is_none());
+        let error = check_numbers(&data).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::InvalidData(_)));
+        let error = prepare(&data, &[], &Limits::default()).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::InvalidData(_)));
     }
 
     #[test]

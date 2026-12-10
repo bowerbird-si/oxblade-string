@@ -52,9 +52,13 @@ pub(crate) struct Record {
 thread_local! {
     static CURRENT: RefCell<Vec<Record>> = const { RefCell::new(Vec::new()) };
     /// How many compiles this thread is inside. A compile can start another: a callback the
-    /// engine's compiler runs may render on this thread.
+    /// engine's compiler runs may render on this thread, on this engine or on another.
     static COMPILING: Cell<usize> = const { Cell::new(0) };
 }
+
+/// Held while the engine's compiler turns a string template into a program, in every engine
+/// of the process.
+static COMPILE_LOCK: Mutex<()> = Mutex::new(());
 
 /// The string template of one render, visible to the loader for the duration of the guard.
 pub(crate) struct Current {
@@ -90,28 +94,28 @@ impl Drop for Current {
 }
 
 /// A compile in progress on this thread.
-struct Compiling<'a> {
-    /// The engine's compile lock, unless this thread already holds it.
-    _lock: Option<MutexGuard<'a, ()>>,
+struct Compiling {
+    /// The compile lock, unless this thread already holds it.
+    _lock: Option<MutexGuard<'static, ()>>,
 }
 
-impl Drop for Compiling<'_> {
+impl Drop for Compiling {
     fn drop(&mut self) {
         COMPILING.with(|depth| depth.set(depth.get().saturating_sub(1)));
     }
 }
 
-/// Enters a compile: takes the engine's compile lock unless this thread is inside one
-/// already. A compile that starts inside another, from a callback that renders on the same
-/// engine, is already inside the serialized section.
-fn enter_compile(lock: &Mutex<()>) -> Compiling<'_> {
+/// Enters a compile: takes the compile lock unless this thread is inside a compile already.
+/// A compile that starts inside another, from a callback that renders on the same engine or
+/// on another one, is already inside the lock.
+fn enter_compile() -> Compiling {
     let held = COMPILING.with(|depth| {
         let held = depth.get() > 0;
         depth.set(depth.get() + 1);
         held
     });
     Compiling {
-        _lock: (!held).then(|| lock.lock().unwrap_or_else(PoisonError::into_inner)),
+        _lock: (!held).then(|| COMPILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)),
     }
 }
 
@@ -142,15 +146,15 @@ impl Shared {
         if let Some(program) = self.reusable(index, digest, now) {
             return Ok(program);
         }
-        // One template at a time is compiled under the engine's lock, so concurrent renders
-        // cannot multiply that work.
-        let compiling = enter_compile(&self.compile_lock);
+        // One string template at a time is turned into a program, in every engine of the
+        // process, so concurrent renders cannot multiply that work. The lock is held until
+        // the program is stored, so a render that waited for it finds it.
+        let compiling = enter_compile();
         // Another render may have stored this content under the key meanwhile.
         if let Some(program) = self.reusable(index, digest, now) {
             return Ok(program);
         }
         let program = Arc::new(compile()?);
-        drop(compiling);
         self.compiles.fetch_add(1, Ordering::Relaxed);
         let generation = self.cache.insert(
             &key,
@@ -160,6 +164,7 @@ impl Shared {
             now,
         );
         CURRENT.with(|current| current.borrow_mut()[index].generation = generation);
+        drop(compiling);
         Ok(program)
     }
 

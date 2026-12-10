@@ -703,11 +703,100 @@ fn conditions_are_booleans() -> Result<(), Box<dyn Error>> {
         "y "
     );
     assert_eq!(blade.render_str("@if(name != '')y @else n @endif", &data)?, "y ");
+    // PHP: a string is false when it is empty or "0".
+    assert_eq!(
+        blade.render_str("@if(zero != '' && zero != '0')y @else n @endif", &data)?,
+        "n "
+    );
+    assert_eq!(
+        blade.render_str("@if(name != '' && name != '0')y @else n @endif", &data)?,
+        "y "
+    );
     assert_eq!(blade.render_str("@if(n != 0)y @else n @endif", &data)?, "n ");
     // PHP: empty([1]) is false, empty('0') and empty(0) are true, isset('x') is true.
     assert_eq!(blade.render_str("@empty(items)e @else n @endempty", &data)?, "n ");
     assert_eq!(blade.render_str("@empty(zero)e @else n @endempty", &data)?, "e ");
     assert_eq!(blade.render_str("@empty(n)e @else n @endempty", &data)?, "e ");
     assert_eq!(blade.render_str("@isset(name)y @else n @endisset", &data)?, "y ");
+    Ok(())
+}
+
+/// A helper's name is one identifier: any other spelling would not parse as a call.
+#[test]
+fn a_helper_name_reads_as_one_name() -> Result<(), Box<dyn Error>> {
+    for name in ["two-words", "1st", ":x", "a:b", "", "a b"] {
+        let error = StringBlade::builder(MemoryLoader::new())
+            .helper(name, Arc::new(|_args| Ok(Value::string("x"))))
+            .err()
+            .expect("the name is refused");
+        assert!(matches!(error.kind, ErrorKind::Config(_)), "{name:?}");
+    }
+    let blade = StringBlade::builder(MemoryLoader::new())
+        .helper("greet_2", Arc::new(|_args| Ok(Value::string("x"))))
+        .unwrap()
+        .build()?;
+    assert_eq!(blade.render_str("{{ greet_2() }}", &json!({}))?, "x");
+    Ok(())
+}
+
+/// The request's user reaches `@auth` and `@guest`, which bind `auth_user` inside. `auth()`
+/// is a PHP helper: there is no such function here.
+#[test]
+fn request_facts_reach_the_auth_directives() -> Result<(), Box<dyn Error>> {
+    let blade = blade()?;
+    let data = json!({});
+    let user = json!({ "name": "Ada" });
+    let template = StringTemplate::new("@auth[{{ auth_user.name }}]@endauth @guest guest @endguest");
+    assert_eq!(
+        blade.render_with_request(
+            &template,
+            &data,
+            &RequestContext::default().with_user(Value::Json(&user))
+        )?,
+        "[Ada] "
+    );
+    assert_eq!(
+        blade.render_with_request(&template, &data, &RequestContext::default())?,
+        "guest "
+    );
+    let error = blade.render_str("{{ auth() }}", &data).unwrap_err();
+    assert!(matches!(error.kind, ErrorKind::Render(_)));
+    Ok(())
+}
+
+/// A markup entry is charged its name, its text and one byte for its entry.
+#[test]
+fn markup_is_charged_its_name_its_text_and_its_entry() -> Result<(), Box<dyn Error>> {
+    let data = json!({});
+    let template = StringTemplate::new("{{ x }}");
+    // `{}` is two bytes; the entry takes three more.
+    let blade = StringBlade::builder(MemoryLoader::new())
+        .limits(Limits::default().with_data_bytes(5).unwrap())
+        .build()?;
+    assert_eq!(blade.render_with_markup(&template, &data, &[("x", "y")])?, "y");
+    let blade = StringBlade::builder(MemoryLoader::new())
+        .limits(Limits::default().with_data_bytes(4).unwrap())
+        .build()?;
+    let error = blade
+        .render_with_markup(&template, &data, &[("x", "y")])
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
+    Ok(())
+}
+
+/// PHP's variable syntax does not parse here, and a name without a value is a render error:
+/// two failures with two messages.
+#[test]
+fn php_variable_syntax_is_a_compile_error() -> Result<(), Box<dyn Error>> {
+    let blade = blade()?;
+    let error = blade.render_str("{{ $name }}", &json!({})).unwrap_err();
+    assert!(matches!(error.kind, ErrorKind::Compile(_)));
+    assert!(error.to_string().contains("expected an expression"), "{error}");
+    let error = blade.render_str("{{ name }}", &json!({})).unwrap_err();
+    assert!(matches!(error.kind, ErrorKind::Render(_)));
+    assert!(
+        error.to_string().contains("undefined variable or constant"),
+        "{error}"
+    );
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! The engine: a Blade template held in a string, rendered by the oxblade engine.
 
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
@@ -27,12 +27,10 @@ use crate::{
     template::StringTemplate,
 };
 
-/// What the engine and its loader share: the compiled-template cache and the lock that
-/// makes compiles one at a time.
+/// What the engine and its loader share: the compiled-template cache and the count of
+/// compiles.
 pub(crate) struct Shared {
     pub(crate) cache: Cache,
-    /// Held while the engine's compiler turns a string template into a program.
-    pub(crate) compile_lock: Mutex<()>,
     /// How many templates were compiled.
     pub(crate) compiles: AtomicU64,
 }
@@ -41,7 +39,6 @@ impl Shared {
     fn new(cache: CacheOptions, clock: Arc<dyn Clock>) -> Self {
         Self {
             cache: Cache::new(cache, clock),
-            compile_lock: Mutex::new(()),
             compiles: AtomicU64::new(0),
         }
     }
@@ -188,7 +185,7 @@ impl<L: Loader> StringBlade<L> {
 
     /// Renders a template with the request's facts: session, errors, user, environment.
     ///
-    /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `auth()`) find it
+    /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `@auth`) find it
     /// themselves. Here the caller passes what the template may see. The request is not
     /// measured against the data size limit, and nothing else bounds it: pass only what the
     /// template needs, and keep it small.
@@ -372,9 +369,11 @@ impl<L: Loader> StringBladeBuilder<L> {
     /// Registers a function templates can call.
     ///
     /// PHP: a global function, or a helper the application registers. The engine's own
-    /// built-ins stay available to templates beside these.
+    /// built-ins stay available to templates beside these. The name is one identifier:
+    /// letters, digits and `_`, starting with a letter or `_`. A call of any other spelling
+    /// would not parse as a call, so such a name is refused.
     pub fn helper(mut self, name: &str, helper: Helper) -> Result<Self, Error> {
-        check_name(name)?;
+        check_helper_name(name)?;
         self.builder = self.builder.helper(name, helper);
         Ok(self)
     }
@@ -493,6 +492,25 @@ fn check_name(name: &str) -> Result<(), Error> {
     } else {
         Err(Error::config(
             "a name is 1 to 64 bytes of letters, digits, `_`, `:` and `-`",
+        ))
+    }
+}
+
+/// A helper's name has to read as one name in an expression. A call spelled `two-words()`
+/// parses as a subtraction, so a helper cannot carry that name.
+fn check_helper_name(name: &str) -> Result<(), Error> {
+    let mut bytes = name.bytes();
+    let valid = !name.is_empty()
+        && name.len() <= 64
+        && bytes
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::config(
+            "a helper is named by 1 to 64 bytes of letters, digits and `_`, and starts with a letter or `_`",
         ))
     }
 }
