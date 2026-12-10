@@ -17,8 +17,9 @@ pub type Markup<'a> = &'a [(&'a str, &'a str)];
 ///
 /// The data must be a JSON object. Its depth and its size are checked before anything reads
 /// it recursively, so a value built in memory is refused however deep it is. The size is
-/// the length of its JSON form, keys and markup entries included, measured without copying
-/// the data: the writer stops at the first byte over the limit. A markup entry replaces a
+/// the length of its JSON form, keys included, plus the name and the text of each markup
+/// entry. It is measured without copying the data: a walk keeps a lower bound and stops at
+/// the limit, then a writer stops at the first byte over it. A markup entry replaces a
 /// field of the data or adds it, as a trusted value an escaped echo still escapes and a
 /// raw echo prints as it is.
 pub(crate) fn prepare<'a>(
@@ -42,24 +43,55 @@ pub(crate) fn prepare<'a>(
     Ok(map)
 }
 
-/// Refuses data that nests too deep or is too large.
+/// The largest whole number the engine prints as it is.
+const LARGEST_INTEGER: i64 = i64::MAX;
+
+/// Refuses a whole number the engine would not print as it is. oxblade prints an integer
+/// above the signed 64-bit range through a float, which loses its last digits.
+fn check_number(number: &serde_json::Number) -> Result<(), Error> {
+    if number.as_i64().is_none() && number.as_u64().is_some() {
+        return Err(Error::new(ErrorKind::InvalidData(format!(
+            "an integer in the data is above {LARGEST_INTEGER}, the largest the engine prints as it is"
+        ))));
+    }
+    Ok(())
+}
+
+/// Refuses a whole number anywhere in the data that the engine would not print as it is.
+/// The walk does not recurse, so it is safe on a value built in memory.
+pub(crate) fn check_numbers(data: &Json) -> Result<(), Error> {
+    let mut stack = vec![data];
+    while let Some(value) = stack.pop() {
+        match value {
+            Json::Number(number) => check_number(number)?,
+            Json::Array(items) => stack.extend(items),
+            Json::Object(fields) => stack.extend(fields.values()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Refuses data that nests too deep, is too large, or holds a number the engine prints
+/// wrongly.
 ///
 /// The first pass walks the value without recursion. It stops at the first value past the
 /// depth limit, and as soon as a lower bound of the JSON size passes the byte limit: every
-/// value takes at least one byte and every entry of a container one more, so a wide value is
-/// refused after reading about as many bytes as the limit allows. The second pass measures
-/// the exact size, with a writer that stops at the limit; the depth is bounded by then, so
-/// its recursion is too.
+/// value takes at least one byte and every entry of a container one more. A container's
+/// entries are counted before any of them is queued, so a wide value is refused without
+/// holding its width. The second pass measures the exact size, with a writer that stops at
+/// the limit; the depth is bounded by then, so its recursion is too.
 fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error> {
     let limit = limits.data_bytes() as u128;
-    let markup_bytes = markup
-        .iter()
-        .map(|(name, html)| name.len() as u128 + html.len() as u128 + 1)
-        .fold(0u128, u128::saturating_add);
-    if markup_bytes > limit {
-        return Err(limits.exceeded(LimitKind::DataBytes));
+    // A markup entry takes its name, its text and its entry in the map.
+    let mut lower = 0u128;
+    for (name, html) in markup {
+        lower = lower.saturating_add(name.len() as u128 + html.len() as u128 + 1);
+        if lower > limit {
+            return Err(limits.exceeded(LimitKind::DataBytes));
+        }
     }
-    let mut lower = markup_bytes;
+    let markup_bytes = lower;
     let mut stack = vec![(data, 0usize)];
     while let Some((value, depth)) = stack.pop() {
         if depth > MAX_DATA_DEPTH {
@@ -70,16 +102,23 @@ fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error
             return Err(limits.exceeded(LimitKind::DataBytes));
         }
         match value {
+            Json::Number(number) => check_number(number)?,
             Json::Array(items) => {
                 lower = lower.saturating_add(items.len() as u128);
+                if lower > limit {
+                    return Err(limits.exceeded(LimitKind::DataBytes));
+                }
                 stack.extend(items.iter().map(|item| (item, depth + 1)));
             }
             Json::Object(fields) => {
                 lower = lower.saturating_add(fields.len() as u128);
-                for (name, item) in fields {
+                for name in fields.keys() {
                     lower = lower.saturating_add(name.len() as u128);
-                    stack.push((item, depth + 1));
                 }
+                if lower > limit {
+                    return Err(limits.exceeded(LimitKind::DataBytes));
+                }
+                stack.extend(fields.values().map(|item| (item, depth + 1)));
             }
             _ => {}
         }
@@ -195,13 +234,36 @@ mod tests {
             .unwrap();
     }
 
-    /// A wide value is refused after about as many bytes as the limit allows.
     #[test]
     fn wide_data_is_refused_early() {
         let wide = vec![Json::Null; 1_000_000];
         let data = serde_json::json!({ "w": wide });
         let error = prepare(&data, &[], &Limits::default()).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
+        // Markup is counted one entry at a time: the first excess stops the walk.
+        let error = prepare(
+            &serde_json::json!({}),
+            &[("a", "x"), ("b", &"y".repeat(300_000))],
+            &Limits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
+    }
+
+    /// oxblade prints an integer above the signed 64-bit range through a float, which
+    /// changes its last digits: 18446744073709551615 would print as 18446744073709552000.
+    #[test]
+    fn integers_above_the_signed_range_are_refused() {
+        for number in [u64::MAX, 9_223_372_036_854_775_808] {
+            let data = serde_json::json!({ "n": number });
+            let error = prepare(&data, &[], &Limits::default()).unwrap_err();
+            assert!(matches!(error.kind, ErrorKind::InvalidData(_)), "{number}");
+            let error = check_numbers(&serde_json::json!({ "a": [[number]] })).unwrap_err();
+            assert!(matches!(error.kind, ErrorKind::InvalidData(_)), "{number}");
+        }
+        let edges = serde_json::json!({ "max": i64::MAX, "min": i64::MIN, "f": 1.5 });
+        assert!(prepare(&edges, &[], &Limits::default()).is_ok());
+        assert!(check_numbers(&edges).is_ok());
     }
 
     #[test]

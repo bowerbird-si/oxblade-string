@@ -1,13 +1,12 @@
 //! The engine: a Blade template held in a string, rendered by the oxblade engine.
 
 use std::sync::{
-    Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering},
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use oxblade::{
     Helper,
-    compile::Program,
     engine::{Environment, EnvironmentBuilder, Options, RequestContext},
     extend::{
         ComponentContext, Condition, DirectiveArgs, DirectiveContext, DirectiveOutput, Output,
@@ -19,23 +18,23 @@ use oxblade::{
 use serde_json::Value as Json;
 
 use crate::{
-    cache::{Cache, CacheOptions, Clock, Digest, Found, SystemClock, db_expired, string_expired},
+    cache::{Cache, CacheOptions, Clock, Found, SystemClock, db_expired, string_expired},
     data::{self, Markup},
     db::{DbOptions, DbTemplate, db_cache_key},
     error::{Error, ErrorKind, LimitKind, TemplateLabel},
     limits::Limits,
-    loader::{Current, ROOT, Record, RootLoader},
+    loader::{Current, ROOT, RootLoader},
     template::StringTemplate,
 };
 
 /// What the engine and its loader share: the compiled-template cache and the lock that
 /// makes compiles one at a time.
 pub(crate) struct Shared {
-    cache: Cache,
-    /// Held while a template is compiled.
-    compile_lock: Mutex<()>,
+    pub(crate) cache: Cache,
+    /// Held while the engine's compiler turns a string template into a program.
+    pub(crate) compile_lock: Mutex<()>,
     /// How many templates were compiled.
-    compiles: AtomicU64,
+    pub(crate) compiles: AtomicU64,
 }
 
 impl Shared {
@@ -50,64 +49,19 @@ impl Shared {
     fn now(&self) -> u64 {
         self.cache.now()
     }
-
-    /// The program the engine renders for the template of the render in progress: the
-    /// key's entry when the plan's rule admits it for this content, else one compile.
-    ///
-    /// `prepared` is what the engine hands the compiler: the template, with the engine's
-    /// source hooks and template directives applied. The engine reaches this through its
-    /// loader on every path it compiles a view by, so this is the one place a string
-    /// template is compiled or reused by this crate.
-    pub(crate) fn compile_root(
-        &self,
-        record: &mut Record,
-        prepared: &str,
-        compile: &mut dyn FnMut() -> oxblade::error::Result<Program>,
-    ) -> oxblade::error::Result<Arc<Program>> {
-        let digest = Digest::of_parts(&record.text, prepared);
-        let now = record.plan.now;
-        if let Some(program) = self.reusable(record, digest, now) {
-            return Ok(program);
-        }
-        // One compile at a time per engine, so concurrent renders cannot multiply the work.
-        let _lock = self.compile_lock.lock().unwrap_or_else(PoisonError::into_inner);
-        // Another render may have stored this content under the key meanwhile.
-        if let Some(program) = self.reusable(record, digest, now) {
-            return Ok(program);
-        }
-        let program = Arc::new(compile()?);
-        self.compiles.fetch_add(1, AtomicOrdering::Relaxed);
-        let bytes = prepared.len().max(record.text.len());
-        record.generation = self
-            .cache
-            .insert(&record.plan.key, digest, bytes, Arc::clone(&program), now);
-        Ok(program)
-    }
-
-    /// The key's program for this content, when the plan's rule lets this render reuse it.
-    fn reusable(&self, record: &mut Record, digest: Digest, now: u64) -> Option<Arc<Program>> {
-        let Found::Same(reused) = self.cache.find(&record.plan.key, digest) else {
-            return None;
-        };
-        if (record.plan.expired)(Found::Same(reused.clone()), now) {
-            return None;
-        }
-        record.generation = Some(reused.generation);
-        Some(reused.program)
-    }
 }
 
 /// One render: the template, the key its compiled form is stored under, and when that
 /// entry may be reused.
 pub(crate) struct Plan {
     pub(crate) source: Arc<str>,
-    key: String,
+    pub(crate) key: String,
     /// When the render started.
-    now: u64,
-    expired: Expired,
+    pub(crate) now: u64,
+    pub(crate) expired: Expired,
     /// PHP rewrites its compiled file on every database render: a reused entry is as good
     /// as compiled again now.
-    touch_after_render: bool,
+    pub(crate) touch_after_render: bool,
 }
 
 /// Whether the key's entry may be reused for a source with this digest at this time.
@@ -190,7 +144,7 @@ impl<L: Loader> StringBlade<L> {
     /// nothing at all.
     #[must_use]
     pub fn compiles(&self) -> u64 {
-        self.shared.compiles.load(AtomicOrdering::Relaxed)
+        self.shared.compiles.load(Ordering::Relaxed)
     }
 
     /// Makes renders compile their string templates again instead of reusing this engine's
@@ -202,13 +156,13 @@ impl<L: Loader> StringBlade<L> {
     /// again, unless oxblade serves it unchanged from its own program for `<string>`
     /// (see [`Self::compiles`]).
     pub fn set_force_recompile(&self, on: bool) {
-        self.force.store(on, AtomicOrdering::SeqCst);
+        self.force.store(on, Ordering::SeqCst);
     }
 
     /// Whether renders compile their string templates again.
     #[must_use]
     pub fn force_recompile(&self) -> bool {
-        self.force.load(AtomicOrdering::SeqCst)
+        self.force.load(Ordering::SeqCst)
     }
 
     /// Renders a template with a JSON object as its data.
@@ -220,8 +174,9 @@ impl<L: Loader> StringBlade<L> {
 
     /// Renders a template with data in which the application declares fields trusted markup.
     ///
-    /// PHP: a field that holds an `HtmlString`. `{{ }}` prints such a value as it is, and so
-    /// it does here; any other value is escaped.
+    /// PHP: a field that holds an `HtmlString`. `{{ }}`, `{{{ }}}` and `{!! !!}` print such
+    /// a value as it is, and so they do here; any other value is escaped, and a raw echo of
+    /// it is an error, except for null, which prints nothing.
     pub fn render_with_markup(
         &self,
         template: &StringTemplate,
@@ -235,8 +190,8 @@ impl<L: Loader> StringBlade<L> {
     ///
     /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `auth()`) find it
     /// themselves. Here the caller passes what the template may see. The request is not
-    /// measured against the data size limit: it holds the application's own values, which
-    /// the engine meters as work when it copies them. Pass only what the template needs.
+    /// measured against the data size limit, and nothing else bounds it: pass only what the
+    /// template needs, and keep it small.
     pub fn render_with_request<'a>(
         &self,
         template: &StringTemplate,
@@ -321,10 +276,14 @@ impl<L: Loader> StringBlade<L> {
             let label = TemplateLabel::new(template.cache_key().unwrap_or(OVERSIZED), template.ref_key());
             return Err(self.limits.exceeded(LimitKind::TemplateBytes).with_label(label));
         }
-        let key = template.effective_cache_key();
-        if key.len() > crate::cache::MAX_KEY_BYTES {
+        // Checked on the borrowed key, before anything copies it.
+        if template
+            .cache_key()
+            .is_some_and(|key| key.len() > crate::cache::MAX_KEY_BYTES)
+        {
             return Err(Error::config("a cache key is at most 1024 bytes"));
         }
+        let key = template.effective_cache_key();
         let label = TemplateLabel::new(&key, template.ref_key());
         let ttl = template
             .expires_after()

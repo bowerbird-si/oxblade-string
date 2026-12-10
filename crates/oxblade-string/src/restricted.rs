@@ -3,7 +3,7 @@
 use oxblade::engine::{EnvironmentBuilder, RestrictedEnvironment, RestrictedPolicy};
 use serde_json::Value as Json;
 
-use crate::{DbTemplate, StringTemplate, error::Error};
+use crate::{DbTemplate, StringTemplate, data, error::Error};
 
 /// The field [`RestrictedBlade::render_db`] renders. PHP: `model_default_field`.
 const DEFAULT_FIELD: &str = "content";
@@ -19,13 +19,17 @@ const DEFAULT_FIELD: &str = "content";
 ///
 /// - Literal text, `@@`, `@verbatim … @endverbatim` and Blade comments.
 /// - `{{ expr }}` and `{{{ expr }}}`, both HTML-escaped, including existing entities. The
-///   value must be a scalar or null.
+///   value must be a scalar or null; null prints nothing.
 /// - `@if … @elseif … @else … @endif` and `@unless … @endunless`.
 /// - `@foreach (item in items) … @endforeach` and `@forelse (item in items) … @empty …
 ///   @endforelse`, over a JSON array of the data.
-/// - `@checked`, `@selected`, `@disabled`, `@readonly` and `@required`.
+/// - `@checked`, `@selected`, `@disabled`, `@readonly`, `@required` and `@bool`.
 /// - Expressions of literals, fields of the data and loop items, `!`, `??`, `&&`, `||`,
-///   `==` and `!=`. A missing field is an error unless `??` follows it.
+///   `==` and `!=`.
+///
+/// A field or an index that is not there is an error, unless the lookup is optional:
+/// `a?.b` and `items[3]?.x` give null for what is missing, so `{{ a?.b }}` prints nothing
+/// and `{{ a?.b ?? 'none' }}` prints the fallback.
 ///
 /// Everything else is refused: raw `{!! … !!}`, `@php`, `@let` and `@code`, every function
 /// and method call, `@include`, components, sections, `@for` and `@while`, arithmetic.
@@ -34,9 +38,10 @@ const DEFAULT_FIELD: &str = "content";
 /// author chooses the context each echo sits in. Escape or isolate the output when hostile
 /// authors write content that other users see.
 ///
-/// The policy fixes its own resource ceilings; this crate's [`Limits`](crate::Limits) do not
-/// apply, and neither do cache keys and reuse times: oxblade keeps one admitted program per
-/// restricted engine.
+/// The policy fixes its own ceilings, and this crate adds none: a template of at most
+/// 64 KiB, data at most 32 levels deep with at most 4096 entries in one container and
+/// 16 384 values in all. Cache keys and reuse times have no effect: oxblade keeps one
+/// admitted program per restricted engine.
 ///
 /// ```
 /// use oxblade_string::RestrictedBlade;
@@ -107,6 +112,9 @@ impl RestrictedBlade {
                 "view data must be a JSON object".to_owned(),
             )));
         };
+        // The policy checks the data for size. A number the engine prints wrongly is
+        // refused here, as on the other engine.
+        data::check_numbers(data)?;
         self.env.render_str(source, fields).map_err(Error::from)
     }
 }
@@ -161,6 +169,29 @@ mod tests {
         );
     }
 
+    /// What the policy admits beyond the plain forms: the sixth inline directive, and
+    /// lookups that may miss.
+    #[test]
+    fn optional_lookups_and_the_boolean_directive() {
+        let blade = RestrictedBlade::new();
+        let data = json!({ "a": { "c": 1 }, "items": [1], "ok": true, "off": false });
+        // `?.` on a field or an index: what is missing is null.
+        let error = blade.render_str("[{{ a.b }}]", &data).unwrap_err();
+        assert!(error.to_string().contains("missing-field"), "{error}");
+        assert_eq!(blade.render_str("{{ a?.b ?? 'none' }}", &data).unwrap(), "none");
+        assert_eq!(blade.render_str("[{{ a?.c }}]", &data).unwrap(), "[1]");
+        assert_eq!(blade.render_str("[{{ items[3]?.x }}]", &data).unwrap(), "[]");
+        // Only that spelling: a trailing `?` and `?[` are refused.
+        assert!(blade.render_str("{{ a.b? }}", &data).is_err());
+        assert!(blade.render_str("{{ items?[0] }}", &data).is_err());
+        // `@bool` prints its operand as `true` or `false`. It takes a boolean: null is refused.
+        assert_eq!(
+            blade.render_str("<i @bool(ok) @bool(off)>", &data).unwrap(),
+            "<i true false>"
+        );
+        assert!(blade.render_str("@bool(a?.b)", &data).is_err());
+    }
+
     #[test]
     fn what_the_policy_refuses_renders_nothing() {
         let blade = RestrictedBlade::new();
@@ -203,6 +234,15 @@ mod tests {
         assert!(text.contains(":2:"), "{text}");
         let error = blade.render_str("x", &json!([1])).unwrap_err();
         assert!(matches!(error.kind, crate::error::ErrorKind::InvalidData(_)));
+        // An integer the engine would print wrongly is refused, as on the other engine.
+        let error = blade
+            .render_str("{{ n }}", &json!({ "n": u64::MAX }))
+            .unwrap_err();
+        assert!(matches!(error.kind, crate::error::ErrorKind::InvalidData(_)));
+        assert_eq!(
+            blade.render_str("{{ n }}", &json!({ "n": i64::MAX })).unwrap(),
+            "9223372036854775807"
+        );
     }
 
     #[test]

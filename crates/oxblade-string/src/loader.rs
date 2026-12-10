@@ -2,7 +2,10 @@
 //! being rendered, and it is where that template's compiled program is reused or compiled:
 //! the engine asks its loader for the program of every view it renders.
 
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
+};
 
 use oxblade::compile::Program;
 use oxblade::{
@@ -11,7 +14,10 @@ use oxblade::{
     span::{FileId, SourceMap},
 };
 
-use crate::engine::{Plan, Shared};
+use crate::{
+    cache::{Digest, Found},
+    engine::{Plan, Shared},
+};
 
 /// The view name of a string template. It appears in diagnostics: `at <string>:3:9`.
 pub(crate) const ROOT: &str = "<string>";
@@ -45,6 +51,9 @@ pub(crate) struct Record {
 
 thread_local! {
     static CURRENT: RefCell<Vec<Record>> = const { RefCell::new(Vec::new()) };
+    /// How many compiles this thread is inside. A compile can start another: a callback the
+    /// engine's compiler runs may render on this thread.
+    static COMPILING: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The string template of one render, visible to the loader for the duration of the guard.
@@ -77,6 +86,99 @@ impl Current {
 impl Drop for Current {
     fn drop(&mut self) {
         CURRENT.with(|current| current.borrow_mut().truncate(self.depth));
+    }
+}
+
+/// A compile in progress on this thread.
+struct Compiling<'a> {
+    /// The engine's compile lock, unless this thread already holds it.
+    _lock: Option<MutexGuard<'a, ()>>,
+}
+
+impl Drop for Compiling<'_> {
+    fn drop(&mut self) {
+        COMPILING.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
+/// Enters a compile: takes the engine's compile lock unless this thread is inside one
+/// already. A compile that starts inside another, from a callback that renders on the same
+/// engine, is already inside the serialized section.
+fn enter_compile(lock: &Mutex<()>) -> Compiling<'_> {
+    let held = COMPILING.with(|depth| {
+        let held = depth.get() > 0;
+        depth.set(depth.get() + 1);
+        held
+    });
+    Compiling {
+        _lock: (!held).then(|| lock.lock().unwrap_or_else(PoisonError::into_inner)),
+    }
+}
+
+impl Shared {
+    /// The program the engine renders for the template of the render in progress: the
+    /// key's entry when the plan's rule admits it for this content, else one compile.
+    ///
+    /// `prepared` is what the engine hands the compiler: the template, with the engine's
+    /// source hooks and template directives applied. The engine reaches this through its
+    /// loader on every path it compiles a view by, so this is the one place a string
+    /// template is compiled or reused by this crate.
+    ///
+    /// No record is borrowed while the compiler runs: the engine's compiler may call back
+    /// into this crate on the same thread, from an echo-source transform that renders.
+    fn compile_root(
+        &self,
+        index: usize,
+        prepared: &str,
+        compile: &mut dyn FnMut() -> Result<Program>,
+    ) -> Result<Arc<Program>> {
+        // What the render needs from its record, copied, so that nothing is held.
+        let (text, key, now) = CURRENT.with(|current| {
+            let records = current.borrow();
+            let record = &records[index];
+            (Arc::clone(&record.text), record.plan.key.clone(), record.plan.now)
+        });
+        let digest = Digest::of_parts(&text, prepared);
+        if let Some(program) = self.reusable(index, digest, now) {
+            return Ok(program);
+        }
+        // One template at a time is compiled under the engine's lock, so concurrent renders
+        // cannot multiply that work.
+        let compiling = enter_compile(&self.compile_lock);
+        // Another render may have stored this content under the key meanwhile.
+        if let Some(program) = self.reusable(index, digest, now) {
+            return Ok(program);
+        }
+        let program = Arc::new(compile()?);
+        drop(compiling);
+        self.compiles.fetch_add(1, Ordering::Relaxed);
+        let generation = self.cache.insert(
+            &key,
+            digest,
+            prepared.len().max(text.len()),
+            Arc::clone(&program),
+            now,
+        );
+        CURRENT.with(|current| current.borrow_mut()[index].generation = generation);
+        Ok(program)
+    }
+
+    /// The key's program for this content, when the plan's rule lets this render reuse it.
+    /// Runs no application code, so it holds the record's borrow throughout.
+    fn reusable(&self, index: usize, digest: Digest, now: u64) -> Option<Arc<Program>> {
+        CURRENT.with(|current| {
+            let mut records = current.borrow_mut();
+            let record = &mut records[index];
+            let found = self.cache.find(&record.plan.key, digest);
+            let Found::Same(reused) = found else {
+                return None;
+            };
+            if (record.plan.expired)(Found::Same(reused.clone()), now) {
+                return None;
+            }
+            record.generation = Some(reused.generation);
+            Some(reused.program)
+        })
     }
 }
 
@@ -125,14 +227,14 @@ impl<L: Loader> Loader for RootLoader<L> {
         if source.name != ROOT {
             return self.inner.compile_with_config(source, file, config, compile);
         }
-        CURRENT.with(|current| {
-            let mut records = current.borrow_mut();
-            match records.last_mut() {
-                Some(record) => self.shared.compile_root(record, &source.text, compile),
-                // A program for the root name asked for outside a render of this crate.
-                None => compile().map(Arc::new),
-            }
-        })
+        // The render in progress is the innermost record. It is addressed by index, and
+        // nothing of it is held while the compiler runs.
+        let index = CURRENT.with(|current| current.borrow().len().checked_sub(1));
+        match index {
+            Some(index) => self.shared.compile_root(index, &source.text, compile),
+            // A program for the root name asked for outside a render of this crate.
+            None => compile().map(Arc::new),
+        }
     }
 }
 

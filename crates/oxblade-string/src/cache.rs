@@ -2,10 +2,7 @@
 
 use std::{
     fmt,
-    sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering as AtomicOrdering},
-    },
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -47,24 +44,25 @@ impl Clock for SystemClock {
 /// assert_eq!(clock.now(), 1_700_000_300);
 /// ```
 #[derive(Debug, Default)]
-pub struct StepClock(AtomicU64);
+pub struct StepClock(Mutex<u64>);
 
 impl StepClock {
     /// A clock at a given time, in seconds since the Unix epoch.
     #[must_use]
     pub fn at(seconds: u64) -> Self {
-        Self(AtomicU64::new(seconds))
+        Self(Mutex::new(seconds))
     }
 
-    /// Moves the clock forward.
+    /// Moves the clock forward. At the largest second it can hold, it stays there.
     pub fn advance(&self, seconds: u64) {
-        self.0.fetch_add(seconds, AtomicOrdering::SeqCst);
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *now = now.saturating_add(seconds);
     }
 }
 
 impl Clock for StepClock {
     fn now(&self) -> u64 {
-        self.0.load(AtomicOrdering::SeqCst)
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -266,13 +264,11 @@ impl Cache {
         self.state.lock().unwrap_or_else(PoisonError::into_inner).options
     }
 
-    /// The time, from the cache's clock.
     pub(crate) fn now(&self) -> u64 {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clock
-            .now()
+        // The clock is taken under the lock and read after it: an application's clock may
+        // ask the cache for its settings.
+        let clock = Arc::clone(&self.state.lock().unwrap_or_else(PoisonError::into_inner).clock);
+        clock.now()
     }
 
     /// Sets the size and the default reuse time, while the engine is being built. Entries
@@ -360,7 +356,8 @@ impl Cache {
             .iter_mut()
             .find(|(_, entry)| entry.generation == generation)
         {
-            entry.compiled_at = now;
+            // A render that finishes after a later one leaves the later time in place.
+            entry.compiled_at = entry.compiled_at.max(now);
         }
     }
 
@@ -736,5 +733,35 @@ mod php_facts {
     fn the_frozen_clock_is_the_oracle_s() {
         // 2026-12-04 10:00:00 UTC.
         assert_eq!(unix_seconds("2026-12-04 10:00:00"), NOW as i64);
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[test]
+    fn the_step_clock_stays_at_its_largest_second() {
+        let clock = StepClock::at(u64::MAX - 1);
+        clock.advance(1);
+        assert_eq!(clock.now(), u64::MAX);
+        clock.advance(10);
+        assert_eq!(clock.now(), u64::MAX);
+    }
+
+    #[test]
+    fn a_touch_never_moves_an_entry_backwards() {
+        let cache = Cache::for_tests(CacheOptions::default());
+        let generation = cache
+            .insert("k", Digest::of_parts("a", "a"), 1, test_support::program(), 10)
+            .unwrap();
+        cache.touch(generation, 30);
+        // A render that started earlier finishes later.
+        cache.touch(generation, 20);
+        let found = cache.find("k", Digest::of_parts("a", "a"));
+        let Found::Same(reused) = found else {
+            panic!("the key holds the content");
+        };
+        assert_eq!(reused.compiled_at, 30);
     }
 }

@@ -600,3 +600,114 @@ fn a_helper_reads_its_first_argument() -> Result<(), Box<dyn Error>> {
     assert_eq!(blade.render_str("{{ greet() }}", &json!({}))?, "Hi ");
     Ok(())
 }
+
+/// The engine's compiler runs the echo-source transforms an application registers. One of
+/// them may render on this thread, on another engine of this crate and on the one being
+/// compiled: nothing of the render in progress is held while the compiler runs.
+#[test]
+fn an_echo_source_transform_may_render_while_a_template_compiles() -> Result<(), Box<dyn Error>> {
+    use std::sync::OnceLock;
+
+    use oxblade::region::Registration;
+
+    let other: StringBlade<MemoryLoader> = StringBlade::builder(MemoryLoader::new()).build()?;
+    let own: Arc<OnceLock<Arc<StringBlade<MemoryLoader>>>> = Arc::new(OnceLock::new());
+    let slot = Arc::clone(&own);
+    let blade = Arc::new(
+        StringBlade::builder(MemoryLoader::new())
+            .extend(|builder| {
+                builder.echo_source(Registration::new("test.partial", "1"), move |source| {
+                    // The nested templates echo `m`, which this transform leaves alone.
+                    let render = |html: Result<String, oxblade_string::Error>| {
+                        html.map_err(|error| {
+                            oxblade::error::Error::new(
+                                oxblade::error::ErrorKind::Render,
+                                error.to_string(),
+                                None,
+                            )
+                        })
+                    };
+                    let html = if source.trim() == "n" {
+                        let one = render(other.render_str("[{{ m }}]", &json!({ "m": 1 })))?;
+                        let two = render(
+                            slot.get()
+                                .expect("the engine is built")
+                                .render_str("<{{ m }}>", &json!({ "m": 2 })),
+                        )?;
+                        format!("{one}{two}")
+                    } else {
+                        String::new()
+                    };
+                    Ok((!html.is_empty()).then_some(format!("'{html}'")))
+                })
+            })?
+            .build()?,
+    );
+    let _ = own.set(Arc::clone(&blade));
+    // The transform's text becomes the echo's expression, so the outer echo escapes it.
+    assert_eq!(blade.render_str("{{ n }}", &json!({ "n": 9 }))?, "[1]&lt;2&gt;");
+    Ok(())
+}
+
+/// What prints without escaping on this engine, as `docs/security.md` lists it.
+#[test]
+fn what_prints_without_escaping() -> Result<(), Box<dyn Error>> {
+    let blade = blade()?;
+    let data = json!({ "s": "<b>x</b>", "n": null });
+    // The encoders, as directives and as expressions: encoded text, with `<` protected.
+    let encoded = "\"\\u003Cb\\u003Ex\\u003C\\/b\\u003E\"";
+    assert_eq!(blade.render_str("@json(s)", &data)?, encoded);
+    assert_eq!(blade.render_str("{{ json(s) }}", &data)?, encoded);
+    assert_eq!(
+        blade.render_str("{{ js(s) }}", &data)?,
+        "'\\u003Cb\\u003Ex\\u003C\\/b\\u003E'"
+    );
+    // A raw echo of null prints nothing; of any other plain value it is an error.
+    assert_eq!(blade.render_str("{!! n !!}", &data)?, "");
+    assert!(blade.render_str("{!! s !!}", &data).is_err());
+    // A declared field prints as markup through all three echoes; plain data through none.
+    let template = StringTemplate::new("{!! s !!}|{{{ s }}}|{{ s }}");
+    assert_eq!(
+        blade.render_with_markup(&template, &data, &[("s", "<i>m</i>")])?,
+        "<i>m</i>|<i>m</i>|<i>m</i>"
+    );
+    assert_eq!(blade.render_str("{{{ s }}}", &data)?, "&lt;b&gt;x&lt;/b&gt;");
+    // An integer above the signed 64-bit range would print through a float: it is refused.
+    let error = blade
+        .render_str("{{ n }}", &json!({ "n": u64::MAX }))
+        .unwrap_err();
+    assert!(matches!(error.kind, ErrorKind::InvalidData(_)));
+    Ok(())
+}
+
+/// A condition is a boolean, where PHP decides by truthiness. `@isset` and `@empty` keep
+/// PHP's meaning.
+#[test]
+fn conditions_are_booleans() -> Result<(), Box<dyn Error>> {
+    let blade = blade()?;
+    let data = json!({ "items": [1], "name": "x", "n": 0, "zero": "0" });
+    for (template, got) in [
+        ("@if(items)y @endif", "list"),
+        ("@if(name)y @endif", "string"),
+        ("@unless(n)y @endunless", "i64"),
+    ] {
+        let error = blade.render_str(template, &data).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Render(_)), "{template}");
+        assert!(
+            error.to_string().contains(&format!("expected bool, got {got}")),
+            "{error}"
+        );
+    }
+    assert_eq!(
+        blade.render_str("@if(items.len() > 0)y @else n @endif", &data)?,
+        "y "
+    );
+    assert_eq!(blade.render_str("@if(name != '')y @else n @endif", &data)?, "y ");
+    assert_eq!(blade.render_str("@if(n != 0)y @else n @endif", &data)?, "n ");
+    // PHP: empty([1]) is false, empty('0') and empty(0) are true, isset('x') is true.
+    assert_eq!(blade.render_str("@empty(items)e @else n @endempty", &data)?, "n ");
+    assert_eq!(blade.render_str("@empty(zero)e @else n @endempty", &data)?, "e ");
+    assert_eq!(blade.render_str("@empty(n)e @else n @endempty", &data)?, "e ");
+    assert_eq!(blade.render_str("@isset(name)y @else n @endisset", &data)?, "y ");
+    Ok(())
+}
