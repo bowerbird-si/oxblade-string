@@ -68,6 +68,8 @@ the number of distinct templates an application renders.
 
 ## Threads
 
-One template is compiled at a time per engine, so concurrent renders cannot multiply the work.
+The engine's compiler turns one string template at a time into a program per engine. Included
+views, and the steps before that final compilation, are not serialized, so concurrent renders
+can multiply that part of the work.
 A render takes the program it uses together with the checks that admit it, under the cache's
 lock, so another render replacing the key's entry in between cannot change what it renders.

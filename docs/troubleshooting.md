@@ -15,12 +15,23 @@ have. oxblade expressions are Rust-style, and a missing field is an error, not a
 
 **Symptom.** `{!! field !!}` fails with `raw echo requires trusted HTML`.
 
-**Cause.** The data is plain JSON, and a raw echo on plain data is an error: the crate never
-prints a plain value as markup.
+**Cause.** The data is plain JSON, and a raw echo on plain data is an error, except for null,
+which prints nothing: the crate never prints a plain value as markup.
 
 **Fix.** If you produced the markup yourself, declare the field when you render:
 `blade.render_with_markup(&template, &data, &[("field", "<b>trusted</b>")])`. Otherwise use
 `{{ field }}`, which escapes.
+
+## `expected bool, got list`
+
+**Symptom.** A render fails with `expected bool, got list`, `got string`, `got i64` or
+`got None`.
+
+**Cause.** The condition is not a boolean: `@if(items)`, `@if(name)` or `@unless(items)`. PHP
+decides by truthiness; oxblade expressions are Rust-style and a condition is a boolean.
+
+**Fix.** Say what you mean: `@if(items.len() > 0)`, `@if(name != '')` or `@if(n != 0)`.
+`@isset` and `@empty` keep PHP's meaning, so `@empty(items)` and `@isset(name)` work as in PHP.
 
 ## `PHP is not supported in Rust Blade`
 
@@ -61,6 +72,17 @@ checked before anything reads the data recursively.
 
 **Fix.** Pass what the template reads, not the whole row or response. Or raise
 `Limits::with_data_bytes`. The depth is fixed.
+
+## `an integer in the data is above`
+
+**Symptom.** `ErrorKind::InvalidData` with a message that starts with `an integer in the data
+is above`.
+
+**Cause.** The data holds an integer above 9 223 372 036 854 775 807. oxblade prints such a
+number through a float, which changes its last digits, so the crate refuses it rather than
+print it wrongly.
+
+**Fix.** Pass large identifiers as strings, or keep them within the signed 64-bit range.
 
 ## `a cache key is at most 1024 bytes`
 

@@ -19,6 +19,8 @@ here. Templates change too: oxblade expressions are Rust-style.
 | `{{ $loop->iteration }}` | `{{ loop.iteration }}` |
 | `@include('view', ['a' => 1])` | `@include('view', { a: 1 })` |
 | `@php … @endphp`, `<?php … ?>` | none: a compile error |
+| `@if ($items)` | `@if(items.len() > 0)` |
+| `@if ($name)` | `@if(name != '')` |
 
 An `@` right after a word character is literal text, in PHP's Blade as in oxblade: write
 `x @endsection`, not `x@endsection`.

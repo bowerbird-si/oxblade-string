@@ -727,3 +727,17 @@ id = "db.make.merge-data"
 upstream = "flynsarmy/db-blade-compiler: DbView::make($model, $data, $mergeData)"
 status = "diverged"
 reason = "There is one data argument. Merge the data before the call."
+
+[[ability]]
+id = "string.data.large-integer"
+upstream = "wpb/string-blade-compiler, flynsarmy/db-blade-compiler: an integer in the data above the signed 64-bit range is printed, as a float in scientific notation"
+status = "diverged"
+reason = "Such an integer is `ErrorKind::InvalidData` on both engines: oxblade would print it through a float and change its last digits (bowerbird-si/oxblade#178)."
+tests = ["crates/oxblade-string/src/data.rs::integers_above_the_signed_range_are_refused"]
+
+[[ability]]
+id = "blade.conditions-boolean"
+upstream = "Laravel Blade: @if, @else and @unless decide by PHP's truthiness on any value"
+status = "diverged"
+reason = "A condition is a boolean. `@if($items)` and `@if($name)` are render errors here: write `items.len() > 0` or `name != ''`. `@isset` and `@empty` keep PHP's meaning."
+tests = ["crates/oxblade-string/tests/engine.rs::conditions_are_booleans"]

@@ -42,10 +42,10 @@ failed invariant.
 
 | Target | Runs |
 | --- | --- |
-| `render` | 184 214 |
-| `restricted` | 460 228 |
-| `limits` | 872 |
-| `cache_keys` | 2 253 567 |
+| `render` | 363 772 |
+| `restricted` | 540 216 |
+| `limits` | 854 |
+| `cache_keys` | 2 131 903 |
 
 The `limits` target states each case's outcome. Its first run failed on one of its own
 expectations, which had not counted the copies a concatenation makes as work; the target now

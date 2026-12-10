@@ -25,9 +25,13 @@ crate's lock, and the reuse rule did not apply.
 ## Consequences
 
 - Template directives and source hooks now follow the same reuse rule as plain templates,
-  and compiles are serialized on every path.
+  and the final compilation of a string template is serialized.
 - oxblade keeps the program of the last template it rendered under a view name, and serves a
   byte-identical source from it without asking the loader. For an unchanged template rendered
   again, nothing compiles and the crate's rule is not consulted. The output is the same, since
   the program is. The documentation says so; the tests keep it apart from what the crate rules.
 - Compile errors come from the engine's own path, with the line and column resolved.
+- Nothing of the render in progress is held while the compiler runs: an echo-source transform
+  may render on the same thread, on this engine or on another.
+- Only that final compilation is serialized. Included views, and the steps before it (source
+  hooks, lexing, directive expansion), are not; the documentation says so.

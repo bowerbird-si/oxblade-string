@@ -33,22 +33,27 @@ The language:
 
 - Literal text, `@@`, `@verbatim … @endverbatim` and Blade comments.
 - `{{ expr }}` and `{{{ expr }}}`, both HTML-escaped, including existing entities. The value
-  must be a scalar or null.
+  must be a scalar or null; null prints nothing.
 - `@if … @elseif … @else … @endif` and `@unless … @endunless`.
 - `@foreach (item in items) … @endforeach` and `@forelse (item in items) … @empty … @endforelse`,
   over a JSON array of the data.
-- `@checked`, `@selected`, `@disabled`, `@readonly` and `@required`.
+- `@checked`, `@selected`, `@disabled`, `@readonly`, `@required` and `@bool`.
 - Expressions of literals, fields of the data and loop items, `!`, `??`, `&&`, `||`, `==` and
-  `!=`. A missing field is an error unless `??` follows it.
+  `!=`.
+
+A field or an index that is not there is an error, unless the lookup is optional. `a?.b` and
+`items[3]?.x` give null for what is missing: `{{ a?.b }}` prints nothing, and
+`{{ a?.b ?? 'none' }}` prints the fallback.
 
 Everything else is refused with an error that names the line and column: raw `{!! … !!}`,
 `@php`, `@let` and `@code`, every function and method call, `@include`, components, sections,
 `@for` and `@while`, arithmetic. The engine has no registrations, no loader and no request.
 
-The policy fixes its own ceilings: a template of at most 64 KiB, data of at most 4096 entries
-(measured with a flat array), and finite budgets to prepare, compile and evaluate. This crate's
-limits below do not apply to it. Measured in a release build, a three-deep loop over 4096 items
-and a template at the size limit made of echoes were each stopped within 0.4 milliseconds.
+The policy fixes its own ceilings, and this crate adds none: a template of at most 64 KiB, and
+data at most 32 levels deep, with at most 4096 entries in one container and 16 384 values in
+all. This crate's limits below do not apply to it. Measured in a release build, a three-deep
+loop over 4096 items and a template at the size limit made of echoes were each stopped within
+0.4 milliseconds.
 
 What restricted mode does not do: sanitize markup. The template's own literal text is markup,
 and its author chooses the context each echo sits in. Escape or isolate the output when hostile
@@ -57,19 +62,24 @@ authors write content that other users see.
 ## Data values
 
 `{{ value }}` escapes HTML, including existing entities, as PHP's `e()` does. On `StringBlade`
-four constructs print without escaping, and each needs the application's decision:
+these print without escaping, and each needs the application's decision:
 
-| Construct | Prints as it is when |
+| Construct | Prints without escaping when |
 | --- | --- |
-| `{!! field !!}` | The field was declared with `render_with_markup`. On plain data it is a render error. |
-| `{{ field }}` | The field was declared with `render_with_markup`. |
+| `{!! field !!}` | The field was declared with `render_with_markup`. On plain data it is a render error, except for null, which prints nothing. |
+| `{{ field }}`, `{{{ field }}}` | The field was declared with `render_with_markup`. |
 | `@lang(key)`, `@choice(key, count, replacements)` | Always. A translation is printed as markup, as Laravel's directives do, and a missing translation is the key itself. |
-| `@json(value)`, `@js(value)` | Always, as JSON or JavaScript: encoded, not HTML-escaped. |
+| `@json(value)`, `@js(value)`, `{{ json(value) }}`, `{{ js(value) }}` | Always, as encoded text. The defaults encode `<` and `>` so the result is safe inside a script; a template that passes flags of its own replaces them. |
+| A request value | The application put markup the engine trusts into the request, with `Value::html`. |
 
 In PHP a raw echo prints any string. Here plain JSON data is never printed raw by an echo:
 declare the field with `render_with_markup`, and sanitize the value first when it comes from
 someone you do not trust. Never pass data a user wrote as the key of `@lang` or `@choice`, or
 in their replacements: write `{{ __(key) }}`, which escapes the result.
+
+An integer in the data above 9 223 372 036 854 775 807 is refused as `ErrorKind::InvalidData` on
+both engines: oxblade prints such a number through a float, which changes its last digits
+([bowerbird-si/oxblade#178](https://github.com/bowerbird-si/oxblade/issues/178)).
 
 ## Request facts
 
@@ -78,8 +88,8 @@ sees request facts only when the application passes them with `render_with_reque
 session, the validation errors, the user and the environment name. Without them `@csrf` fails
 for lack of a session token, and the environment is `production`.
 
-The request is not measured against the data size limit. It holds the application's own values,
-which the engine meters as work when it copies them. Pass only what the template may see.
+The request is not measured against the data size limit, and nothing else bounds it. Pass only
+what the template may see, and keep it small.
 
 ## Limits
 
@@ -90,15 +100,18 @@ PHP has no limits. Every render on `StringBlade` is bounded:
 | Template source | 256 KiB | `Limits::with_template_bytes` |
 | Data, as JSON | 256 KiB | `Limits::with_data_bytes` |
 | Data nesting | 64 levels | fixed |
-| Entries in the data | 100 000 | `Limits::with_expansion` |
 | Output of a render | 1 MiB | `Limits::with_output_bytes` |
 | Loop iterations of a render | 20 000 | `Limits::with_iterations` |
+| Items in a collection during a render | 100 000 | `Limits::with_expansion` |
 | Depth of nested views | 64 | `Limits::with_depth` |
 | Evaluation work | 2^27 work units | `Limits::with_work` |
 
 The template size and the data depth and size are checked before anything is parsed or read
-recursively. A limit is an `ErrorKind::Limit`. `with_work` refuses `usize::MAX`, which oxblade
-reads as unlimited: a render here is always bounded.
+recursively. The data's size is its JSON length, keys included, plus the name and text of each
+markup entry. The others are the engine's budgets while a render runs; the number of entries
+in the data is not checked on its own, only what a render does with them. A limit is an
+`ErrorKind::Limit`. `with_work` refuses `usize::MAX`, which oxblade reads as unlimited: a
+render here is always bounded.
 
 The limits apply to the string template. Views it includes come from the loader and are the
 application's.
@@ -124,9 +137,11 @@ a template you trusted: review loops over large values as you review any code. L
 `Limits::with_work` for engines whose templates nobody reviews, and use the restricted engine
 for authors you do not trust.
 
-Compiles run one at a time per engine, and the compiled-template cache is bounded, so memory
-does not grow with the number of distinct templates rendered. [Caching](caching.md#size) has
-its sizes. The engine also keeps one program for the last template it rendered.
+The engine's compiler turns one string template at a time into a program per engine. Included
+views, and the steps before that final compilation (source hooks, lexing, directive expansion),
+are not serialized. The compiled-template cache is bounded, so memory does not grow with the
+number of distinct templates rendered. [Caching](caching.md#size) has its sizes. The engine
+also keeps one program per view name, including the last template it rendered.
 
 ## What is not covered
 

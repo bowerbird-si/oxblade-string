@@ -36,3 +36,5 @@ The README's "Differences from PHP" and `parity.toml` list every one. The main o
 - A missing model field is an error. PHP renders an empty string.
 - PHP blocks are compile errors; oxblade has no PHP.
 - Limits on every render. PHP has none.
+- An integer in the data above the signed 64-bit range is refused, because oxblade would print
+  it through a float and change its last digits.

@@ -25,10 +25,10 @@ It hands a Blade template to the oxblade engine and returns the HTML. It has two
 | Input | On `StringBlade` | On `RestrictedBlade` |
 | --- | --- | --- |
 | The template source | Trusted. It is code. | Untrusted. Admitted by the policy before anything runs. |
-| View data | Untrusted values. `{{ }}` escapes them; a field is markup only when declared, or through the four constructs below. | Untrusted values. Always HTML-escaped. |
+| View data | Untrusted values. `{{ }}` escapes them; a field is markup only when declared, or through the constructs below. | Untrusted values. Always HTML-escaped. |
 | Views behind the loader | The application's files. | None: no loader. |
 | A model field | Trusted. It is a template. | Untrusted, if the application renders it here. |
-| The request passed with `render_with_request` | The application's values; not measured against the data limit. | None: no request. |
+| The request passed with `render_with_request` | The application's values. Not measured, and not bounded here. | None: no request. |
 
 ## Attackers and controls
 
@@ -37,16 +37,21 @@ It hands a Blade template to the oxblade engine and returns the HTML. It has two
 Goal: markup injection (cross-site scripting) through a value a template prints.
 
 - `{{ value }}` escapes HTML, including existing entities (double encoding, as PHP's `e()`).
-- A raw echo (`{!! value !!}`) of plain JSON data is a render error. PHP prints any string raw.
-- `render_with_markup` prints a declared field as it is, also through `{{ }}` and a raw echo.
-  The application sanitizes it first when its origin is not trusted.
-- Four constructs print without escaping on `StringBlade`: a raw echo and an escaped echo of a
-  declared field, `@lang` and `@choice` (the translation, as Laravel's directives do), and
-  `@json` and `@js` (encoded text). Each is listed in `docs/security.md`; the `render` fuzz
-  target holds a canary that no other spelling may print.
+- A raw echo (`{!! value !!}`) of plain JSON data is a render error, except for null, which
+  prints nothing. PHP prints any string raw.
+- `render_with_markup` prints a declared field as it is, through `{{ }}`, `{{{ }}}` and a raw
+  echo. The application sanitizes it first when its origin is not trusted.
+- These print without escaping on `StringBlade`: a declared field, `@lang` and `@choice` (the
+  translation, as Laravel's directives do), `@json` and `@js` as directives and as expressions
+  (encoded text), and a request value the application itself made trusted markup. Each is
+  listed in `docs/security.md`; the `render` fuzz target holds a canary that no other spelling
+  may print, and a test pins each construct.
 - On `RestrictedBlade` a raw echo is refused and every echo escapes. The `restricted` fuzz
   target holds the same canary.
 - Data is JSON only. It cannot carry a callable or an object with methods into the template.
+- An integer in the data above the signed 64-bit range is refused on both engines: oxblade
+  prints such a number through a float, which changes its last digits
+  ([bowerbird-si/oxblade#178](https://github.com/bowerbird-si/oxblade/issues/178)).
 
 ### 2. Someone who controls the template
 
@@ -61,9 +66,10 @@ Goal: markup injection (cross-site scripting) through a value a template prints.
   - `@dump` and `@dd` do nothing unless the application turns oxblade's debug directives on.
 - On `RestrictedBlade` the policy decides before anything runs. Accepted: literal text,
   escaped and legacy echoes of scalars, `@if` and `@unless`, `@foreach` and `@forelse` over an
-  array of the data, five inline boolean directives, and expressions of literals, fields,
-  indexes, `!`, `??`, `&&`, `||`, `==` and `!=`. Refused: everything else, with a location.
-  The crate adds no registration and no allow-list to the policy.
+  array of the data, six inline boolean directives, and expressions of literals, fields,
+  optional fields (`a?.b`) and indexes, `!`, `??`, `&&`, `||`, `==` and `!=`. Refused:
+  everything else, with a location. The crate adds no registration and no allow-list to the
+  policy.
 - Restricted mode is not a sanitizer: the template's literal text is markup.
 
 ### 3. Someone who can make the application render a large or hostile input
@@ -75,31 +81,39 @@ Goal: denial of service. Every render is bounded before and during execution.
 | Template source | 256 KiB | Before anything is copied, hashed or parsed (`ErrorKind::Limit`). |
 | Data, as JSON | 256 KiB | Before anything reads the data recursively, with a writer that stops at the limit. |
 | Data nesting | 64 levels | By a walk that does not recurse, before serialization. |
-| Data entries | 100 000 | By the engine. |
 | Output | 1 MiB | By the engine, per render. |
 | Loop iterations | 20 000 | By the engine. |
+| Items in a collection during a render | 100 000 | By the engine, while a render runs. The number of entries in the data is not checked on its own. |
 | View depth | 64 | By the engine. |
 | Evaluation work | 2^27 work units | By the engine's work meter. `with_work` refuses oxblade's unlimited value. |
 
 | Bound on `RestrictedBlade` | Checked |
 | --- | --- |
 | Template source | At most 64 KiB, by the policy. |
-| Data | At most 4096 entries, by the policy. |
+| Data | At most 32 levels deep, 4096 entries in one container and 16 384 values in all, by the policy. |
 | Preparation, compile and evaluation | Finite phase budgets, by the policy. |
 
 - The data check runs two passes: a walk without recursion that stops at the first value past
   the depth limit or as soon as a lower bound of the JSON size passes the limit, then the exact
-  size through a writer that stops at the limit. The recursion of the second pass is bounded by
-  the first. Parsing JSON from text is the caller's step, and `serde_json` limits its own depth.
-- Compiles run one at a time per engine, on every path the engine compiles by, so concurrent
-  renders cannot multiply the work.
+  size through a writer that stops at the limit. A container's entries are counted before any
+  is queued, so a wide value is refused without holding its width. The recursion of the second
+  pass is bounded by the first. Parsing JSON from text is the caller's step, and `serde_json`
+  limits its own depth.
+- The data's size is its JSON length, keys included, plus the name and text of each markup
+  entry.
+- The engine's compiler turns one string template at a time into a program per engine.
+  Included views, and the steps before that final compilation (source hooks, lexing, directive
+  expansion), are not serialized, so concurrent renders can multiply that part of the work.
+- Nothing of the render in progress is held while the compiler runs. An echo-source transform
+  may render on the same thread, on this engine or on another, and a compile started inside a
+  compile does not take the lock twice.
 - The compiled-template cache holds at most 256 entries and 8 MiB of template source with their
   keys, least recently used first. A template over the byte limit is compiled on every render
   and not kept. oxblade keeps one further program per view name.
 - Views the template includes come from the application's loader and are not under the
   template size limit. Their number is the number of views the loader can name.
-- The request passed with `render_with_request` is not under the data limit. The engine meters
-  its copies as work.
+- The request passed with `render_with_request` is not under the data limit and nothing else
+  bounds it. The application passes what the template needs.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
 defaults on `StringBlade`:
@@ -132,10 +146,11 @@ Goal: make the engine render another template, or grow its memory.
 - Keys derived from PHP's recipes use MD5, to reproduce PHP's strings. MD5 is not used for
   anything that needs a secure hash; a collision cannot make the engine render another
   template, because the content digest is checked.
-- A key given by the application is at most 1024 bytes, and its bytes count against the cache's
-  byte limit. A template over the size limit is refused before any key is derived from it.
+- A key given by the application is at most 1024 bytes, checked before anything copies it, and
+  its bytes count against the cache's byte limit. A template over the size limit is refused
+  before any key is derived from it.
 - A render takes the program it uses under the cache's lock with the checks that admit it, and
-  refreshes only the entry it rendered.
+  refreshes only the entry it rendered. A refresh never moves an entry's time backwards.
 - A model field that is missing is an error, not an empty render.
 
 ## Fuzz targets
