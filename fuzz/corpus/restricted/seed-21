@@ -1,0 +1,2 @@
+@foreach (item in items){{ item }} @endforeach
+{"items":["<b>oxblade-string-canary</b>",2]}

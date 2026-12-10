@@ -35,7 +35,10 @@ fn load(group: &str) -> Result<Vec<Case>, Box<dyn Error>> {
         .into_iter()
         .map(|case| {
             let id = case["id"].as_str().ok_or("a case has no id")?.to_owned();
-            let fixture = fixtures[&id].clone();
+            let fixture = fixtures
+                .get(&id)
+                .ok_or_else(|| format!("case {id} has no fixture"))?
+                .clone();
             Ok(Case { id, case, fixture })
         })
         .collect()
@@ -571,13 +574,27 @@ fn php_facts_that_are_settings_match_the_port() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn every_case_has_a_fixture() -> Result<(), Box<dyn Error>> {
-    let mut total = 0;
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance");
+    let mut ids = std::collections::BTreeSet::new();
+    let mut fixtures = 0usize;
     for group in ["blade", "string", "db"] {
         let cases = load(group)?;
         assert!(!cases.is_empty());
-        total += cases.len();
+        // `load` refuses a case without a fixture. A second case with the same id would be a
+        // copy that proves nothing.
+        for case in &cases {
+            assert!(ids.insert(case.id.clone()), "{} is listed twice", case.id);
+        }
+        let committed: Json =
+            serde_json::from_str(&std::fs::read_to_string(format!("{root}/fixtures/{group}.json"))?)?;
+        fixtures += committed["cases"]
+            .as_object()
+            .ok_or("fixtures have no cases")?
+            .len();
     }
-    // The count parity.toml states: one case per id across the three groups.
-    assert_eq!(total, 157);
+    // One case per id across the three groups and one fixture per case: the count
+    // parity.toml states.
+    assert_eq!(ids.len(), 157);
+    assert_eq!(fixtures, 157);
     Ok(())
 }

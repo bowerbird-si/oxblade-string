@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "aho-corasick"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -65,9 +74,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "comrak"
-version = "0.57.0"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5ef59c72b988dfc7c73ec58ec0dc50f95dd87d7f1f39f428902bc379cea8507"
+checksum = "dc179d5a9febc067dc026c37f750662d63cafa8f35ebe6ff797acb44d38e195f"
 dependencies = [
  "caseless",
  "entities",
@@ -294,14 +303,15 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-format-core"
-version = "0.1.1"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c18a0acd4dabde6015e80a9539bc63971f553b1eed744146b27fdb01fccb6ca4"
+checksum = "dacc8ddc9c2d288f6ebff113732dd828c5dde9a910262d303e8ae0c5e4890d4e"
 dependencies = [
  "comrak",
  "getrandom",
  "jiff",
  "pcre2",
+ "regex",
 ]
 
 [[package]]
@@ -354,9 +364,9 @@ dependencies = [
 
 [[package]]
 name = "oxblade"
-version = "0.3.3"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c03a0d837ba1d8027291b2b12b6fd734a438f8174a124bb84ede68b9a7dd3d2"
+checksum = "93dc5ae78eed36e95865ebdc09618543f13ea945e50c8a35e6bc0b74385d5b6b"
 dependencies = [
  "blake3",
  "indexmap",
@@ -364,15 +374,18 @@ dependencies = [
  "jiff",
  "laravel-rust-format-core",
  "oxblade-macros",
+ "pcre2",
+ "regex",
  "serde",
  "serde_json",
+ "xxhash-rust",
 ]
 
 [[package]]
 name = "oxblade-macros"
-version = "0.3.3"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b85de628b88f4c465d368cae8ddfe5b2f26ea717ccddf2d98d3271a02436162"
+checksum = "4e775bf08358609c2de7f97125ad379c200fd2a51a228456345b634e30f73bf6"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -396,6 +409,7 @@ name = "oxblade-string-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "md-5",
  "oxblade",
  "oxblade-string",
  "serde_json",
@@ -515,6 +529,35 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-syntax"
+version = "0.8.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rustc-hash"
@@ -712,6 +755,12 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "zmij"

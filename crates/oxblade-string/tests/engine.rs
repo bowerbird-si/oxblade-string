@@ -353,7 +353,7 @@ fn registrations_reach_the_template() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn a_helper_may_render_another_template_on_the_same_engine() -> Result<(), Box<dyn Error>> {
+fn a_helper_may_render_on_another_engine() -> Result<(), Box<dyn Error>> {
     // A nested render keeps its own record: the outer template is still the root after it.
     let outer: StringBlade<MemoryLoader> = StringBlade::builder(MemoryLoader::new()).build()?;
     let inner = Arc::new(outer);
@@ -530,5 +530,73 @@ fn registrations_reach_a_model_field() -> Result<(), Box<dyn Error>> {
         fields: &[("content", "@shout(word)")],
     };
     assert_eq!(blade.render_db(&page, &json!({ "word": "loud" }))?, "loud!");
+    Ok(())
+}
+
+/// The engine a helper runs on can render too: the nested render keeps its own record, and
+/// the outer template is still the root after it.
+#[test]
+fn a_helper_may_render_on_the_engine_it_runs_on() -> Result<(), Box<dyn Error>> {
+    use std::sync::OnceLock;
+
+    let engine: Arc<OnceLock<Arc<StringBlade<MemoryLoader>>>> = Arc::new(OnceLock::new());
+    let helper_engine = Arc::clone(&engine);
+    let blade = Arc::new(
+        StringBlade::builder(MemoryLoader::new())
+            .helper(
+                "partial",
+                Arc::new(move |_args| {
+                    let blade = helper_engine.get().expect("the engine is built");
+                    let html = blade
+                        .render_str("[{{ name }}]", &json!({ "name": "in" }))
+                        .map_err(|error| {
+                            oxblade::error::Error::new(
+                                oxblade::error::ErrorKind::Render,
+                                error.to_string(),
+                                None,
+                            )
+                        })?;
+                    Ok(Value::string(html))
+                }),
+            )
+            .unwrap()
+            .build()?,
+    );
+    let _ = engine.set(Arc::clone(&blade));
+    assert_eq!(
+        blade.render_str("{{ partial() }} and {{ name }}", &json!({ "name": "out" }))?,
+        "[in] and out"
+    );
+    // The nested template and the outer one were each compiled once.
+    assert_eq!(blade.compiles(), 2);
+    Ok(())
+}
+
+/// The translation directives print what they translate as markup, as Laravel's do, and a
+/// missing translation is the key itself. The same call in an expression is escaped.
+#[test]
+fn translation_directives_print_markup_and_expressions_are_escaped() -> Result<(), Box<dyn Error>> {
+    let blade = blade()?;
+    let data = json!({ "text": "<b>x</b>", "n": 2 });
+    assert_eq!(blade.render_str("@lang(text)", &data)?, "<b>x</b>");
+    assert_eq!(blade.render_str("@choice(text, n)", &data)?, "<b>x</b>");
+    assert_eq!(blade.render_str("{{ __(text) }}", &data)?, "&lt;b&gt;x&lt;/b&gt;");
+    Ok(())
+}
+
+/// The helper of the guide reads its first argument, and nothing else.
+#[test]
+fn a_helper_reads_its_first_argument() -> Result<(), Box<dyn Error>> {
+    let blade = StringBlade::builder(MemoryLoader::new())
+        .helper(
+            "greet",
+            Arc::new(|args| {
+                let name = args.first().and_then(|value| value.as_str()).unwrap_or("");
+                Ok(Value::string(format!("Hi {name}")))
+            }),
+        )?
+        .build()?;
+    assert_eq!(blade.render_str("{{ greet('Ada') }}", &json!({}))?, "Hi Ada");
+    assert_eq!(blade.render_str("{{ greet() }}", &json!({}))?, "Hi ");
     Ok(())
 }

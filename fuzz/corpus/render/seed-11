@@ -1,1 +1,2 @@
-@foreach(item in items)[{{ item }}]@endforeach {"items":[1,2]}
+@foreach(item in items)[{{ item }}]@endforeach
+{"items":[1,2]}

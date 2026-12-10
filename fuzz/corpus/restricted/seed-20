@@ -1,0 +1,2 @@
+@if(ok)yes @else no @endif {{ c }}
+{"ok":true,"c":"<b>oxblade-string-canary</b>"}

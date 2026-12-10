@@ -161,6 +161,8 @@ mod tests {
         );
         // The name is md5 of the source, also for an empty one.
         assert_eq!(StringTemplate::new("").name(), "d41d8cd98f00b204e9800998ecf8427e");
+        // PHP: getViewTemplate() returns the template as it was given.
+        assert_eq!(StringTemplate::new("Hi {{ $name }}").source(), "Hi {{ $name }}");
         assert_eq!(
             StringTemplate::new("x").with_cache_key("k").effective_cache_key(),
             "k"
