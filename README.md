@@ -1,7 +1,7 @@
 # oxblade-string
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxblade-string/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxblade-string/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/oxblade-string/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20157%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxblade-string/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxblade-string/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/oxblade-string?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/oxblade-string) [![docs.rs](https://img.shields.io/docsrs/oxblade-string?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/oxblade-string) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20157%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
 Rust port of [`wpb/string-blade-compiler`](https://github.com/TerrePorter/StringBladeCompiler): render Blade templates held in strings, and in model fields as [`flynsarmy/db-blade-compiler`](https://github.com/Flynsarmy/laravel-db-blade-compiler) does, with the [oxblade](https://github.com/bowerbird-si/oxblade) engine.
@@ -18,7 +18,7 @@ so does it: render only templates you trust there. See [Security](docs/security.
 ```toml
 [dependencies]
 oxblade = "0.5"
-oxblade-string = { git = "https://github.com/bowerbird-si/oxblade-string" }
+oxblade-string = "0.1"
 serde_json = "1"
 ```
 
@@ -222,7 +222,7 @@ In a Laravel for Rust application, add the provider with the `laravel` feature. 
 `STRING_BLADE_CACHE_TIMEOUT` and registers one engine over `resources/views`:
 
 ```toml
-oxblade-string = { git = "https://github.com/bowerbird-si/oxblade-string", features = ["laravel"] }
+oxblade-string = { version = "0.1", features = ["laravel"] }
 ```
 
 ```rust

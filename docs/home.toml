@@ -1,6 +1,6 @@
 tagline = "Blade templates from strings and model fields with oxblade, with a restricted engine for untrusted authors"
 lead = "A Rust port of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler`, tested against 157 fixtures that PHP itself generates. `StringBlade` renders a template you trust from a string or a model field, with PHP's cache keys and reuse rules, a bounded cache and limits on every render. `RestrictedBlade` renders a template from an author you do not trust as a small, fixed language over the data it is given."
-install = "cargo add oxblade-string --git https://github.com/bowerbird-si/oxblade-string"
+install = "cargo add oxblade-string"
 
 [[feature]]
 title = "What the PHP packages give"
