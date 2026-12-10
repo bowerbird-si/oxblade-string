@@ -1,8 +1,8 @@
 # Database templates
 
-Render a Blade template stored in a model field, as `flynsarmy/db-blade-compiler` does with
-`DbView::make($model, $data)->render()`. A template stored in a database is code: render only
-templates you trust, or use the [restricted engine](security.md) for fields its readers write.
+Render Blade templates stored in database model fields via `DbTemplate`, ported from `flynsarmy/db-blade-compiler`.
+
+A template stored in a database is code: render only templates you trust, or use the [restricted engine](security.md) for fields its readers write.
 
 ## The model
 

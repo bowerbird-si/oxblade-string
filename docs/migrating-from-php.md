@@ -1,9 +1,30 @@
 # Migrating from PHP
 
-Each call of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler`, and its equivalent
-here. Templates change too: oxblade expressions are Rust-style.
+Maps every `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler` call and template construct to oxblade-string.
 
 ## Templates
+
+Side by side, rendering a template string with a custom cache key moves cleanly from PHP to Rust:
+
+```php
+// PHP (wpb/string-blade-compiler)
+$html = view([
+    'template' => 'Hello {{ $name }}',
+    'cache_key' => 'welcome',
+    'secondsTemplateCacheExpires' => 600,
+], ['name' => 'Ada'])->render();
+```
+
+```rust
+// Rust (oxblade-string)
+use std::time::Duration;
+use oxblade_string::StringTemplate;
+
+let tpl = StringTemplate::new("Hello {{ name }}")
+    .with_cache_key("welcome")
+    .with_expires_after(Duration::from_secs(600));
+let html = blade.render(&tpl, &serde_json::json!({ "name": "Ada" }))?;
+```
 
 | PHP | oxblade |
 | --- | --- |

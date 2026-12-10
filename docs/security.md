@@ -1,7 +1,6 @@
 # Security
 
-Decide which engine a template needs, and what stops a template or its data from costing too
-much or printing markup you did not intend.
+Choose between `StringBlade` and `RestrictedBlade`, enforce render limits and control trusted raw HTML.
 
 ## A template is code
 

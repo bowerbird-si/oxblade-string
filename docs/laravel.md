@@ -1,7 +1,6 @@
 # Laravel
 
-Use the crate in a Laravel for Rust application: one engine as a service, configured from the
-application's configuration and the environment.
+Register `StringBladeServiceProvider` in Laravel for Rust and configure cache timeouts, limits and database options.
 
 ## Add the provider
 

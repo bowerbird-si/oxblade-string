@@ -1,7 +1,6 @@
 # Getting started
 
-Add the crate and the oxblade engine to a project, then build one engine and reuse it for every
-template you render.
+Install oxblade-string and oxblade, build a reusable `StringBlade` engine and render your first template.
 
 ## Install
 

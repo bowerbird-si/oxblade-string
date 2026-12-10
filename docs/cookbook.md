@@ -1,7 +1,8 @@
 # Cookbook
 
-Recipes for the jobs this crate is built for. Each one is complete, and
-`crates/oxblade-string/examples/guide.rs` runs all three in CI.
+Tested recipes for string mail templates, model-backed page bodies and user-authored templates in `RestrictedBlade`.
+
+Every recipe below is compiled and run by `crates/oxblade-string/examples/guide.rs` in CI.
 
 ## A welcome mail held in a string
 

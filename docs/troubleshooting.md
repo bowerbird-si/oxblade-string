@@ -30,8 +30,16 @@ an empty string.
 which prints nothing: the crate never prints a plain value as markup.
 
 **Fix.** If you produced the markup yourself, declare the field when you render:
-`blade.render_with_markup(&template, &data, &[("field", "<b>trusted</b>")])`. Otherwise use
-`{{ field }}`, which escapes.
+
+```rust
+let html = blade.render_with_markup(
+    &template,
+    &data,
+    &[("field", "<b>trusted</b>")],
+)?;
+```
+
+Otherwise use `{{ field }}`, which escapes.
 
 ## `expected bool, got list`
 

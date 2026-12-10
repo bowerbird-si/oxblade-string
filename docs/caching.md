@@ -1,7 +1,6 @@
 # Caching
 
-How a compiled template is reused, and when it is compiled again. PHP writes each compiled
-template to a file; this crate holds compiled templates in memory, one per cache key.
+How oxblade-string caches compiled templates in memory, derives PHP-compatible cache keys, and decides when to recompile.
 
 ## Keys
 
@@ -36,6 +35,26 @@ Times are whole seconds, as in PHP.
 
 `StringBlade::compiles` is how many templates the engine has compiled. The tests of the reuse
 rules count compiles through it.
+
+```rust
+use std::time::Duration;
+use oxblade::loader::MemoryLoader;
+use oxblade_string::{CacheOptions, StringBlade, StringTemplate};
+
+let cache = CacheOptions::default()
+    .with_default_expires(Duration::from_secs(600))
+    .with_max_entries(128)?
+    .with_max_bytes(4 * 1024 * 1024)?;
+
+let blade = StringBlade::builder(MemoryLoader::new())
+    .cache(cache)
+    .build()?;
+
+let tpl = StringTemplate::new("Hello {{ name }}")
+    .with_cache_key("greeting")
+    .with_expires_after(Duration::from_secs(60));
+let _html = blade.render(&tpl, &serde_json::json!({ "name": "Ada" }))?;
+```
 
 ## oxblade's own program
 

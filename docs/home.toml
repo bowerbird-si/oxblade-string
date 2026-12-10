@@ -40,6 +40,23 @@ assert_eq!(html, "Hello Ada");
 '''
 
 [[example]]
+title = "Cache a string template with a custom key"
+text = "Give a template its own cache key and reuse duration while including application views."
+lang = "rust"
+code = '''
+use std::time::Duration;
+use oxblade::loader::MemoryLoader;
+use oxblade_string::{StringBlade, StringTemplate};
+
+let views = MemoryLoader::new().view("signature", "-- {{ team }}");
+let blade = StringBlade::builder(views).build()?;
+let mail = StringTemplate::new("Welcome, {{ name }} @include('signature')")
+    .with_cache_key("mails.welcome")
+    .with_expires_after(Duration::from_secs(600));
+let html = blade.render(&mail, &serde_json::json!({ "name": "Ada", "team": "Ox" }))?;
+'''
+
+[[example]]
 title = "Render a template its reader wrote"
 text = "The restricted engine escapes every value of the data and refuses code."
 lang = "rust"
