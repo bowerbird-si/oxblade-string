@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.3.17"
-commit = "4b44a086841625a8b8c38ea7bd60a9173f2037e0"
+version = "0.3.18"
+commit = "35ab5a4f344e73b6d98b39c2ca04351b675607e7"
 
 [package]
 name = "oxblade-string"
