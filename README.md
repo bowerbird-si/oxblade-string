@@ -199,9 +199,9 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 ## Compatibility
 
 <!-- kit:compatibility -->
-| Crate | Framework | MSRV |
-| --- | --- | --- |
-| `oxblade-string` | `laravel-rust` 0.2 | 1.99 |
+| Crate | Framework | Lowest supported | Latest tested | MSRV |
+| --- | --- | --- | --- | --- |
+| `oxblade-string` | `laravel-rust` 0.2 | 0.2.0 | 0.2.0 | 1.99 |
 <!-- /kit:compatibility -->
 
 The engine is `oxblade` 0.3.3 or newer in the 0.3 line.
@@ -209,6 +209,9 @@ The engine is `oxblade` 0.3.3 or newer in the 0.3 line.
 <!-- kit:counts -->
 50 tests · 157 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
+
+<!-- kit:related -->
+<!-- /kit:related -->
 
 ## Contributing
 
