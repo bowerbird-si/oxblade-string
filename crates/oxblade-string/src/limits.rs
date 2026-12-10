@@ -7,20 +7,19 @@ pub const MAX_DATA_DEPTH: usize = 64;
 
 /// The evaluation work one render may do, in oxblade's work units.
 ///
-/// An eighth of oxblade's `RECOMMENDED_WORK_LIMIT`. Chosen from measurement: see [`Limits`].
+/// An eighth of oxblade's own default. [`Limits`] says what the limits are for.
 pub const DEFAULT_WORK: usize = 1 << 27;
 
 /// Resource limits of one engine.
 ///
 /// Three are checked before a template is parsed: the size of the template and of its data,
-/// and how deep the data nests. The rest are the engine's budgets for a render.
+/// and how deep the data nests. The rest are the engine's budgets for a render: output,
+/// loop iterations, collection size, depth of nested views, and evaluation work.
 ///
-/// Two of them bound the time a render can take. A loop can compare large values on every
-/// iteration, and plain oxblade meters that work but leaves it unlimited. This crate always
-/// sets oxblade's work limit: 2^27 by default. In a measured hostile loop (100 000 iterations
-/// comparing a 1 MiB string) that limit stops the render in about half a second, where no
-/// limit takes minutes. A listing page of 1000 items with a nested loop passes with more than
-/// eight times that budget. The iteration limit is the second bound.
+/// The iteration limit and the work limit bound the time a render can take. A loop that
+/// compares large values on every iteration spends work by the length of what it compares,
+/// so the work limit is the one that stops it: 2^27 engine operations by default, an eighth
+/// of oxblade's default. The measurements are in this package's `docs/security.md`.
 ///
 /// Neither PHP package has limits. They are added here because a template must not be able
 /// to take unbounded time or memory.
@@ -121,13 +120,27 @@ impl Limits {
         "depth of nested views of a render",
         "64"
     );
-    limit!(
-        work,
-        with_work,
-        work,
-        "evaluation work of a render, in engine operations",
-        "2^27 engine operations"
-    );
+
+    /// The evaluation work of one render, in engine operations. Default: 2^27.
+    #[must_use]
+    pub const fn work(&self) -> usize {
+        self.work
+    }
+
+    /// Sets the evaluation work of one render. Zero is refused, and so is
+    /// `usize::MAX`: oxblade reads it as unlimited work, and a render here is
+    /// always bounded.
+    pub fn with_work(self, value: usize) -> Result<Self, Error> {
+        if value == 0 {
+            return Err(Error::config("the evaluation work of a render cannot be zero"));
+        }
+        if value == oxblade::engine::UNLIMITED_WORK_LIMIT {
+            return Err(Error::config(
+                "the evaluation work of a render cannot be usize::MAX, oxblade's unlimited",
+            ));
+        }
+        Ok(Self { work: value, ..self })
+    }
 
     pub(crate) fn exceeded(&self, kind: LimitKind) -> Error {
         Error::new(ErrorKind::Limit(kind))
@@ -135,12 +148,12 @@ impl Limits {
 
     /// The engine's budgets for a render.
     pub(crate) fn engine(&self) -> oxblade::engine::Limits {
-        oxblade::engine::Limits {
-            depth: self.depth,
-            output: self.output_bytes,
-            iterations: self.iterations,
-            expansion: self.expansion,
-        }
+        oxblade::engine::Limits::new()
+            .with_depth(self.depth)
+            .with_output(self.output_bytes)
+            .with_iterations(self.iterations)
+            .with_expansion(self.expansion)
+            .with_work(self.work)
     }
 }
 
@@ -155,6 +168,7 @@ mod tests {
         assert!(limits.data_bytes() > 0);
         assert!(limits.iterations() > 0);
         assert_eq!(limits.engine().output, limits.output_bytes());
+        assert_eq!(limits.engine().work, limits.work());
     }
 
     #[test]
@@ -168,5 +182,18 @@ mod tests {
             .unwrap();
         assert_eq!((limits.template_bytes(), limits.depth()), (10, 3));
         assert_eq!(limits.data_bytes(), Limits::default().data_bytes());
+    }
+
+    #[test]
+    fn unlimited_work_is_refused() {
+        let error = Limits::default()
+            .with_work(oxblade::engine::UNLIMITED_WORK_LIMIT)
+            .unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Config(_)));
+        let error = Limits::default().with_work(0).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Config(_)));
+        let limits = Limits::default().with_work(1 << 20).unwrap();
+        assert_eq!(limits.work(), 1 << 20);
+        assert_eq!(limits.engine().work, 1 << 20);
     }
 }

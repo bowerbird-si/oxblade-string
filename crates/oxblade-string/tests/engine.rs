@@ -57,19 +57,21 @@ fn the_request_supplies_session_errors_user_and_environment() -> Result<(), Box<
     let token = "t0k3n".to_owned();
     let session_json = json!({ "cart": 2 });
     let errors = json!({ "email": ["Invalid address"] });
-    let request = RequestContext {
-        session: [
-            ("_token".to_owned(), Value::string(token.clone())),
-            ("cart".to_owned(), Value::Json(&session_json["cart"])),
-        ]
-        .into_iter()
-        .collect(),
-        errors: [("default".to_owned(), Value::Json(&errors))]
+    let request = RequestContext::default()
+        .with_session(
+            [
+                ("_token".to_owned(), Value::string(token.clone())),
+                ("cart".to_owned(), Value::Json(&session_json["cart"])),
+            ]
             .into_iter()
             .collect(),
-        environment: "local".to_owned(),
-        ..RequestContext::default()
-    };
+        )
+        .with_errors(
+            [("default".to_owned(), Value::Json(&errors))]
+                .into_iter()
+                .collect(),
+        )
+        .with_environment("local");
     let html = blade.render_with_request(
         &StringTemplate::new(
             "@csrf|@env('local') local @else production @endenv|@error('email') {{ message }} @enderror|{{ session('cart') }}",

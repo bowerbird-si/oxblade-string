@@ -15,9 +15,12 @@ pub type Markup<'a> = &'a [(&'a str, &'a str)];
 
 /// Checks the data against the limits and prepares it for the engine.
 ///
-/// The data must be a JSON object. Its size is measured without copying it: the writer stops
-/// at the first byte over the limit. A markup entry replaces a field of the data or adds it,
-/// as a trusted value an escaped echo still escapes and a raw echo prints as it is.
+/// The data must be a JSON object. Its depth and its size are checked before anything reads
+/// it recursively, so a value built in memory is refused however deep it is. The size is
+/// the length of its JSON form, keys and markup entries included, measured without copying
+/// the data: the writer stops at the first byte over the limit. A markup entry replaces a
+/// field of the data or adds it, as a trusted value an escaped echo still escapes and a
+/// raw echo prints as it is.
 pub(crate) fn prepare<'a>(
     data: &'a Json,
     markup: Markup<'a>,
@@ -39,29 +42,53 @@ pub(crate) fn prepare<'a>(
     Ok(map)
 }
 
+/// Refuses data that nests too deep or is too large.
+///
+/// The first pass walks the value without recursion. It stops at the first value past the
+/// depth limit, and as soon as a lower bound of the JSON size passes the byte limit: every
+/// value takes at least one byte and every entry of a container one more, so a wide value is
+/// refused after reading about as many bytes as the limit allows. The second pass measures
+/// the exact size, with a writer that stops at the limit; the depth is bounded by then, so
+/// its recursion is too.
 fn measure(data: &Json, markup: Markup<'_>, limits: &Limits) -> Result<(), Error> {
-    let mut budget = limits.data_bytes() as u128;
-    for (_, html) in markup {
-        budget = budget.saturating_sub(html.len() as u128);
-        if budget == 0 && !html.is_empty() {
-            return Err(limits.exceeded(LimitKind::DataBytes));
-        }
-    }
-    let mut writer = Limited { budget, json: false };
-    let overflow = serde_json::to_writer(&mut writer, data).is_err() || writer.json;
-    if overflow {
+    let limit = limits.data_bytes() as u128;
+    let markup_bytes = markup
+        .iter()
+        .map(|(name, html)| name.len() as u128 + html.len() as u128 + 1)
+        .fold(0u128, u128::saturating_add);
+    if markup_bytes > limit {
         return Err(limits.exceeded(LimitKind::DataBytes));
     }
+    let mut lower = markup_bytes;
     let mut stack = vec![(data, 0usize)];
     while let Some((value, depth)) = stack.pop() {
         if depth > MAX_DATA_DEPTH {
             return Err(limits.exceeded(LimitKind::DataDepth));
         }
+        lower = lower.saturating_add(1);
+        if lower > limit {
+            return Err(limits.exceeded(LimitKind::DataBytes));
+        }
         match value {
-            Json::Array(items) => stack.extend(items.iter().map(|item| (item, depth + 1))),
-            Json::Object(fields) => stack.extend(fields.values().map(|item| (item, depth + 1))),
+            Json::Array(items) => {
+                lower = lower.saturating_add(items.len() as u128);
+                stack.extend(items.iter().map(|item| (item, depth + 1)));
+            }
+            Json::Object(fields) => {
+                lower = lower.saturating_add(fields.len() as u128);
+                for (name, item) in fields {
+                    lower = lower.saturating_add(name.len() as u128);
+                    stack.push((item, depth + 1));
+                }
+            }
             _ => {}
         }
+    }
+    let budget = limit - markup_bytes;
+    let mut writer = Limited { budget, json: false };
+    let overflow = serde_json::to_writer(&mut writer, data).is_err() || writer.json;
+    if overflow {
+        return Err(limits.exceeded(LimitKind::DataBytes));
     }
     Ok(())
 }
@@ -117,6 +144,64 @@ mod tests {
         }
         let error = prepare(&serde_json::json!({ "d": deep }), &[], &Limits::default()).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataDepth));
+        // Data just under the limit passes: the exact size decides, not the lower bound.
+        let data = serde_json::json!({ "a": "0123456789" });
+        assert!(
+            prepare(
+                &data,
+                &[],
+                &Limits::default().with_data_bytes(data.to_string().len()).unwrap()
+            )
+            .is_ok()
+        );
+    }
+
+    /// The exact size includes the keys and the markup names.
+    #[test]
+    fn keys_and_markup_names_count() {
+        let data = serde_json::json!({ "a": 1 });
+        let exact = data.to_string().len();
+        let limits = Limits::default().with_data_bytes(exact).unwrap();
+        assert!(prepare(&data, &[], &limits).is_ok());
+        // A markup entry of the same size adds its name and its value.
+        let error = prepare(&data, &[("b", "1")], &limits).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
+        // A long key counts even when the lower bound would pass.
+        let data = serde_json::json!({ "k".repeat(40): 1 });
+        let error = prepare(&data, &[], &Limits::default().with_data_bytes(30).unwrap()).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
+    }
+
+    /// A value built in memory can nest further than any parser allows. It is refused
+    /// before anything walks it recursively, in a thread whose stack is too small for that.
+    #[test]
+    fn deep_data_is_refused_before_anything_reads_it_recursively() {
+        std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(|| {
+                // Built without `json!`: that serializes the value it is given, recursively.
+                let mut deep = Json::Null;
+                for _ in 0..1_000_000 {
+                    deep = Json::Array(vec![deep]);
+                }
+                let data = Json::Object([("d".to_owned(), deep)].into_iter().collect());
+                let error = prepare(&data, &[], &Limits::default()).unwrap_err();
+                assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataDepth));
+                // Dropping the value recurses too: leak it instead, it is a test's.
+                std::mem::forget(data);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// A wide value is refused after about as many bytes as the limit allows.
+    #[test]
+    fn wide_data_is_refused_early() {
+        let wide = vec![Json::Null; 1_000_000];
+        let data = serde_json::json!({ "w": wide });
+        let error = prepare(&data, &[], &Limits::default()).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Limit(LimitKind::DataBytes));
     }
 
     #[test]

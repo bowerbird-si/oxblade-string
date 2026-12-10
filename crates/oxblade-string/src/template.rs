@@ -76,6 +76,12 @@ impl StringTemplate {
         &self.source
     }
 
+    /// The template source, shared with the render that uses it.
+    #[must_use]
+    pub(crate) fn source_arc(&self) -> Arc<str> {
+        Arc::clone(&self.source)
+    }
+
     /// The cache key given, if any.
     #[must_use]
     pub fn cache_key(&self) -> Option<&str> {

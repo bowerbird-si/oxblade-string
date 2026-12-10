@@ -1,6 +1,7 @@
 //! The compiled-template cache and the rules for reusing a compiled template.
 
 use std::{
+    fmt,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicU64, Ordering as AtomicOrdering},
@@ -105,7 +106,7 @@ impl CacheOptions {
         self.max_entries
     }
 
-    /// The most template source kept, in bytes. Default: 8 MiB.
+    /// The most template source kept, in bytes, keys included. Default: 8 MiB.
     #[must_use]
     pub const fn max_bytes(&self) -> usize {
         self.max_bytes
@@ -140,7 +141,8 @@ impl CacheOptions {
         })
     }
 
-    /// Sets the default reuse time. Zero recompiles every template on every render.
+    /// Sets the default reuse time of string templates. Zero recompiles every string
+    /// template on every render.
     #[must_use]
     pub fn with_default_expires(self, ttl: Duration) -> Self {
         Self {
@@ -150,79 +152,165 @@ impl CacheOptions {
     }
 }
 
-/// The SHA-256 of a template source. A key is reused only for the same content.
+/// The longest cache key a template may give. Longer keys are refused when the template
+/// is rendered: the cache would otherwise hold every byte of them.
+pub(crate) const MAX_KEY_BYTES: usize = 1024;
+
+/// The SHA-256 of a template's content: what a key is reused for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Digest([u8; 32]);
 
 impl Digest {
-    pub(crate) fn of(source: &str) -> Self {
-        Self(Sha256::digest(source.as_bytes()).into())
+    /// The content of a render: the template as it was given, and as the engine prepared
+    /// it for the compiler. A compiled program is reused only when both are the same.
+    pub(crate) fn of_parts(source: &str, prepared: &str) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update((source.len() as u64).to_le_bytes());
+        hasher.update(source.as_bytes());
+        hasher.update(prepared.as_bytes());
+        Self(hasher.finalize().into())
     }
 }
 
-pub(crate) struct Entry {
+struct Entry {
     digest: Digest,
-    source_len: usize,
+    /// The template source and the key it is stored under.
+    bytes: usize,
     program: Arc<Program>,
     compiled_at: u64,
+    generation: u64,
 }
 
-/// The compiled time of an entry that holds the template's content, or of any entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A compiled program the key holds for the content that was asked for.
+///
+/// The program is taken under the cache's lock together with the checks that admit it, so
+/// it is the one those checks saw, whatever another render stores in the meantime.
+#[derive(Clone)]
+pub(crate) struct Reused {
+    /// When the entry was compiled, or last rendered for a model field.
+    pub(crate) compiled_at: u64,
+    /// Which version of the key's entry: every store gives a new one.
+    pub(crate) generation: u64,
+    /// The compiled program.
+    pub(crate) program: Arc<Program>,
+}
+
+/// What a key holds for the content that was asked for.
+#[derive(Clone)]
 pub(crate) enum Found {
     /// The key holds the same content.
-    Same(u64),
+    Same(Reused),
     /// The key holds other content.
     Other,
     /// The key has no entry.
     Missing,
 }
 
+impl PartialEq for Found {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Found::Same(left), Found::Same(right)) => {
+                left.generation == right.generation && left.compiled_at == right.compiled_at
+            }
+            (Found::Other, Found::Other) | (Found::Missing, Found::Missing) => true,
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Debug for Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Found::Same(reused) => f
+                .debug_struct("Same")
+                .field("compiled_at", &reused.compiled_at)
+                .field("generation", &reused.generation)
+                .finish(),
+            Found::Other => f.write_str("Other"),
+            Found::Missing => f.write_str("Missing"),
+        }
+    }
+}
+
+struct State {
+    entries: Vec<(String, Entry)>,
+    next_generation: u64,
+    options: CacheOptions,
+    clock: Arc<dyn Clock>,
+}
+
 /// Compiled templates, one per cache key, least recently used first.
 pub(crate) struct Cache {
-    entries: Mutex<Vec<(String, Entry)>>,
-    options: CacheOptions,
+    state: Mutex<State>,
 }
 
 impl Cache {
-    pub(crate) fn new(options: CacheOptions) -> Self {
+    pub(crate) fn new(options: CacheOptions, clock: Arc<dyn Clock>) -> Self {
         Self {
-            entries: Mutex::new(Vec::new()),
-            options,
+            state: Mutex::new(State {
+                entries: Vec::new(),
+                next_generation: 0,
+                options,
+                clock,
+            }),
         }
     }
 
-    pub(crate) fn options(&self) -> &CacheOptions {
-        &self.options
+    /// A cache on the system clock, for tests.
+    #[cfg(test)]
+    pub(crate) fn for_tests(options: CacheOptions) -> Self {
+        Self::new(options, Arc::new(SystemClock))
     }
 
-    /// Looks a key up, marks it as recently used, and reports what it holds.
+    pub(crate) fn options(&self) -> CacheOptions {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).options
+    }
+
+    /// The time, from the cache's clock.
+    pub(crate) fn now(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clock
+            .now()
+    }
+
+    /// Sets the size and the default reuse time, while the engine is being built. Entries
+    /// kept under the old settings are dropped.
+    pub(crate) fn set_options(&self, options: CacheOptions) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.options = options;
+        state.entries.clear();
+    }
+
+    /// Sets the clock the reuse rules read, while the engine is being built.
+    pub(crate) fn set_clock(&self, clock: Arc<dyn Clock>) {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).clock = clock;
+    }
+
+    /// Looks a key up, marks its entry as recently used, and reports what it holds. A
+    /// matching entry comes with its program.
     pub(crate) fn find(&self, key: &str, digest: Digest) -> Found {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(index) = entries.iter().position(|(name, _)| name == key) else {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(index) = state.entries.iter().position(|(name, _)| name == key) else {
             return Found::Missing;
         };
-        let (_, entry) = entries.remove(index);
+        let (name, entry) = state.entries.remove(index);
         let found = if entry.digest == digest {
-            Found::Same(entry.compiled_at)
+            Found::Same(Reused {
+                compiled_at: entry.compiled_at,
+                generation: entry.generation,
+                program: Arc::clone(&entry.program),
+            })
         } else {
             Found::Other
         };
-        entries.push((key.to_owned(), entry));
+        state.entries.push((name, entry));
         found
     }
 
-    /// The compiled program of the key's entry, which must be the most recently used one.
-    pub(crate) fn program(&self, key: &str) -> Option<Arc<Program>> {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries
-            .iter()
-            .rev()
-            .find(|(name, _)| name == key)
-            .map(|(_, entry)| Arc::clone(&entry.program))
-    }
-
-    /// Stores a compiled program, replacing the key's entry, then evicts if needed.
+    /// Stores a compiled program under the key, replacing the key's entry, then evicts if
+    /// needed. Returns the entry's generation, or `None` when it would not fit and is not kept.
     pub(crate) fn insert(
         &self,
         key: &str,
@@ -230,42 +318,59 @@ impl Cache {
         source_len: usize,
         program: Arc<Program>,
         now: u64,
-    ) {
-        if source_len > self.options.max_bytes {
-            return;
+    ) -> Option<u64> {
+        let bytes = source_len.saturating_add(key.len());
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if bytes > state.options.max_bytes {
+            return None;
         }
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries.retain(|(name, _)| name != key);
-        entries.push((
+        let generation = state.next_generation;
+        state.next_generation = state.next_generation.wrapping_add(1);
+        state.entries.retain(|(name, _)| name != key);
+        state.entries.push((
             key.to_owned(),
             Entry {
                 digest,
-                source_len,
+                bytes,
                 program,
                 compiled_at: now,
+                generation,
             },
         ));
-        let mut bytes: usize = entries.iter().map(|(_, entry)| entry.source_len).sum();
-        while entries.len() > 1
-            && (entries.len() > self.options.max_entries || bytes > self.options.max_bytes)
+        let mut total = state
+            .entries
+            .iter()
+            .fold(0usize, |total, (_, entry)| total.saturating_add(entry.bytes));
+        while state.entries.len() > 1
+            && (state.entries.len() > state.options.max_entries || total > state.options.max_bytes)
         {
-            let removed = entries[0].1.source_len;
-            entries.remove(0);
-            bytes = bytes.saturating_sub(removed);
+            let removed = state.entries.remove(0).1.bytes;
+            total = total.saturating_sub(removed);
         }
+        Some(generation)
     }
 
-    /// Records that the key was rendered, as PHP rewrites its compiled file on every render.
-    pub(crate) fn touch(&self, key: &str, now: u64) {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, entry)) = entries.iter_mut().rev().find(|(name, _)| name == key) {
+    /// Records that an entry was rendered, as PHP rewrites its compiled file on every
+    /// render of a model field. Only the entry stored under this generation is refreshed:
+    /// one that replaced it meanwhile keeps its own time.
+    pub(crate) fn touch(&self, generation: u64, now: u64) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, entry)) = state
+            .entries
+            .iter_mut()
+            .find(|(_, entry)| entry.generation == generation)
+        {
             entry.compiled_at = now;
         }
     }
 
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner).len()
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entries
+            .len()
     }
 }
 
@@ -279,9 +384,9 @@ pub(crate) fn string_expired(found: Found, ttl: Option<Duration>, forced: bool, 
     }
     match found {
         Found::Missing | Found::Other => true,
-        Found::Same(compiled_at) => match ttl {
+        Found::Same(reused) => match ttl {
             None => false,
-            Some(ttl) => string_rule(compiled_at, ttl, forced, now),
+            Some(ttl) => string_rule(reused.compiled_at, ttl, forced, now),
         },
     }
 }
@@ -309,9 +414,9 @@ pub(crate) fn db_expired(cache_enabled: bool, found: Found, updated_at: Option<i
     }
     match found {
         Found::Missing | Found::Other => true,
-        Found::Same(compiled_at) => match updated_at {
+        Found::Same(reused) => match updated_at {
             None => false,
-            Some(updated_at) => i128::from(updated_at) >= i128::from(compiled_at),
+            Some(updated_at) => i128::from(updated_at) >= i128::from(reused.compiled_at),
         },
     }
 }
@@ -343,6 +448,14 @@ mod tests {
 
     const COMPILED: u64 = 1_000;
 
+    /// The compiled time of a matching entry.
+    fn same(found: Found) -> u64 {
+        match found {
+            Found::Same(reused) => reused.compiled_at,
+            Found::Other | Found::Missing => panic!("the key does not hold the content"),
+        }
+    }
+
     #[test]
     fn string_rule_matches_php() {
         let ttl = Duration::from_secs(1000);
@@ -363,29 +476,39 @@ mod tests {
             false,
             COMPILED + 2
         ));
-        // Without a TTL a matching entry is reused until it is forced.
-        assert!(!string_expired(Found::Same(COMPILED), None, false, 9_000_000));
-        assert!(string_expired(Found::Same(COMPILED), None, true, COMPILED));
     }
 
     #[test]
     fn db_rule_matches_php() {
         // The cache is off: always expired.
-        assert!(db_expired(false, Found::Same(COMPILED), None));
+        assert!(db_expired(false, Found::Same(same_at(COMPILED)), None));
         // No compiled file: expired, also without an updated_at.
         assert!(db_expired(true, Found::Missing, None));
         assert!(db_expired(true, Found::Other, Some(1)));
         // No updated_at and a file: never expired.
-        assert!(!db_expired(true, Found::Same(COMPILED), None));
+        assert!(!db_expired(true, Found::Same(same_at(COMPILED)), None));
         // strtotime($updated_at) >= filemtime: expired. Older: fresh.
-        assert!(!db_expired(true, Found::Same(COMPILED), Some(999)));
-        assert!(db_expired(true, Found::Same(COMPILED), Some(1_000)));
-        assert!(db_expired(true, Found::Same(COMPILED), Some(1_700_000_000)));
+        assert!(!db_expired(true, Found::Same(same_at(COMPILED)), Some(999)));
+        assert!(db_expired(true, Found::Same(same_at(COMPILED)), Some(1_000)));
+        assert!(db_expired(
+            true,
+            Found::Same(same_at(COMPILED)),
+            Some(1_700_000_000)
+        ));
+    }
+
+    /// A matching entry compiled at a time.
+    fn same_at(compiled_at: u64) -> Reused {
+        Reused {
+            compiled_at,
+            generation: 0,
+            program: program(),
+        }
     }
 
     #[test]
     fn cache_evicts_least_recently_used_and_bounds_bytes() {
-        let cache = Cache::new(
+        let cache = Cache::for_tests(
             CacheOptions::default()
                 .with_max_entries(2)
                 .unwrap()
@@ -393,38 +516,81 @@ mod tests {
                 .unwrap(),
         );
         for (key, text) in [("a", "A"), ("b", "B"), ("c", "C")] {
-            cache.insert(key, Digest::of(text), 1, program(), 0);
+            cache.insert(key, Digest::of_parts(text, text), 1, program(), 0);
         }
         assert_eq!(cache.len(), 2);
         // "a" was the least recently used.
-        assert_eq!(cache.find("a", Digest::of("A")), Found::Missing);
-        assert_eq!(cache.find("b", Digest::of("B")), Found::Same(0));
-        cache.insert("d", Digest::of("D"), 1, program(), 0);
+        assert_eq!(cache.find("a", Digest::of_parts("A", "A")), Found::Missing);
+        assert_eq!(same(cache.find("b", Digest::of_parts("B", "B"))), 0);
+        cache.insert("d", Digest::of_parts("D", "D"), 1, program(), 0);
         // "b" was just used, so "c" goes.
-        assert_eq!(cache.find("c", Digest::of("C")), Found::Missing);
-        assert_eq!(cache.find("b", Digest::of("B")), Found::Same(0));
+        assert_eq!(cache.find("c", Digest::of_parts("C", "C")), Found::Missing);
+        assert_eq!(same(cache.find("b", Digest::of_parts("B", "B"))), 0);
 
-        let small = Cache::new(CacheOptions::default().with_max_bytes(10).unwrap());
-        small.insert("big", Digest::of("big"), 11, program(), 0);
+        let small = Cache::for_tests(CacheOptions::default().with_max_bytes(10).unwrap());
+        assert_eq!(
+            small.insert("big", Digest::of_parts("big", "big"), 11, program(), 0),
+            None
+        );
         assert_eq!(small.len(), 0);
-        small.insert("one", Digest::of("one"), 6, program(), 0);
-        small.insert("two", Digest::of("two"), 6, program(), 0);
-        assert_eq!(small.find("one", Digest::of("one")), Found::Missing);
-        assert_eq!(small.find("two", Digest::of("two")), Found::Same(0));
+        // The key's bytes count: a key as long as the limit leaves no room for a template.
+        let long_key = "k".repeat(10);
+        assert_eq!(
+            small.insert(&long_key, Digest::of_parts("x", "x"), 1, program(), 0),
+            None
+        );
+        small.insert("one", Digest::of_parts("one", "one"), 6, program(), 0);
+        small.insert("two", Digest::of_parts("two", "two"), 6, program(), 0);
+        assert_eq!(small.find("one", Digest::of_parts("one", "one")), Found::Missing);
+        assert_eq!(same(small.find("two", Digest::of_parts("two", "two"))), 0);
     }
 
     #[test]
-    fn a_new_entry_replaces_the_key_and_touch_refreshes_its_time() {
-        let cache = Cache::new(CacheOptions::default());
-        cache.insert("k", Digest::of("old"), 3, program(), 10);
-        assert_eq!(cache.find("k", Digest::of("new")), Found::Other);
-        cache.insert("k", Digest::of("new"), 3, program(), 20);
+    fn a_new_entry_replaces_the_key_and_only_its_generation_is_touched() {
+        let cache = Cache::for_tests(CacheOptions::default());
+        let first = cache
+            .insert("k", Digest::of_parts("old", "old"), 3, program(), 10)
+            .unwrap();
+        assert_eq!(cache.find("k", Digest::of_parts("new", "new")), Found::Other);
+        let second = cache
+            .insert("k", Digest::of_parts("new", "new"), 3, program(), 20)
+            .unwrap();
+        assert_ne!(first, second);
         assert_eq!(cache.len(), 1);
-        assert_eq!(cache.find("k", Digest::of("new")), Found::Same(20));
-        cache.touch("k", 100);
-        assert_eq!(cache.find("k", Digest::of("new")), Found::Same(100));
-        assert!(cache.program("k").is_some());
-        assert!(cache.program("none").is_none());
+        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 20);
+        // A render that started before the replacement finishes afterwards: it refreshes
+        // the entry it rendered, which is gone, and leaves the new entry's time alone.
+        cache.touch(first, 100);
+        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 20);
+        cache.touch(second, 100);
+        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 100);
+        // An entry that was never stored, because it would not fit, has nothing to refresh.
+        cache.touch(999, 500);
+        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 100);
+    }
+
+    #[test]
+    fn a_validated_program_survives_a_replacement_of_its_key() {
+        // The race in the reuse rule: a render validated the entry, and another render
+        // replaced it before the first used the program. The program the first render holds
+        // is the one its checks saw.
+        let cache = Cache::for_tests(CacheOptions::default());
+        cache.insert("k", Digest::of_parts("A", "A"), 1, program(), 0);
+        let Found::Same(reused) = cache.find("k", Digest::of_parts("A", "A")) else {
+            panic!("the key holds the content");
+        };
+        let held = Arc::clone(&reused.program);
+        cache.insert("k", Digest::of_parts("B", "B"), 1, program(), 0);
+        assert!(Arc::ptr_eq(&held, &reused.program));
+        assert_eq!(cache.find("k", Digest::of_parts("A", "A")), Found::Other);
+        assert_eq!(same(cache.find("k", Digest::of_parts("B", "B"))), 0);
+    }
+
+    /// The same content prepared differently is other content, and so is the reverse.
+    #[test]
+    fn the_digest_covers_the_template_and_what_the_engine_prepared() {
+        assert_ne!(Digest::of_parts("a", "b"), Digest::of_parts("ab", ""));
+        assert_ne!(Digest::of_parts("a", "a"), Digest::of_parts("b", "a"));
     }
 }
 
@@ -473,7 +639,11 @@ mod php_facts {
             let found = if id.ends_with("missing") {
                 Found::Missing
             } else {
-                Found::Same(NOW.saturating_sub(age))
+                Found::Same(Reused {
+                    compiled_at: NOW.saturating_sub(age),
+                    generation: 0,
+                    program: test_support::program(),
+                })
             };
             // "compiler-default" calls the compiler with data that has no TTL property:
             // PHP inserts 0 there.
@@ -489,6 +659,18 @@ mod php_facts {
                 "{id}"
             );
         }
+        // A matching entry is not expired without a TTL and without force, a case the
+        // oracle records as fresh for its default TTL.
+        assert!(!string_expired(
+            Found::Same(Reused {
+                compiled_at: NOW,
+                generation: 0,
+                program: test_support::program()
+            }),
+            None,
+            false,
+            NOW + 900_000
+        ));
     }
 
     #[test]
@@ -510,13 +692,29 @@ mod php_facts {
                 "{id}: missing file"
             );
             assert_eq!(
-                db_expired(true, Found::Same(NOW.saturating_sub(age)), updated_at),
+                db_expired(
+                    true,
+                    Found::Same(Reused {
+                        compiled_at: NOW.saturating_sub(age),
+                        generation: 0,
+                        program: test_support::program()
+                    }),
+                    updated_at
+                ),
                 fixture["expired"]["compiled"].as_bool().unwrap(),
                 "{id}: compiled file"
             );
         }
         // The cache switch off is always expired: db.config.cache-off.
-        assert!(db_expired(false, Found::Same(NOW), None));
+        assert!(db_expired(
+            false,
+            Found::Same(Reused {
+                compiled_at: NOW,
+                generation: 0,
+                program: test_support::program()
+            }),
+            None
+        ));
     }
 
     /// Seconds since the epoch of `YYYY-MM-DD HH:MM:SS`, read as UTC.

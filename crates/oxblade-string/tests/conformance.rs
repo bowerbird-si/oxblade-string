@@ -126,11 +126,13 @@ fn request(facts: &Json) -> RequestContext<'_> {
             .into_iter()
             .collect()
     });
-    RequestContext {
-        session,
-        errors,
-        user: (!facts["user"].is_null()).then(|| Value::Json(&facts["user"])),
-        ..RequestContext::default()
+    let request = RequestContext::default()
+        .with_session(session)
+        .with_errors(errors);
+    if facts["user"].is_null() {
+        request
+    } else {
+        request.with_user(Value::Json(&facts["user"]))
     }
 }
 

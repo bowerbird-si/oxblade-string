@@ -6,10 +6,11 @@
 //!
 //! # A template is code
 //!
-//! Both PHP packages compile a string to PHP and run it. Here oxblade compiles it to a
-//! program the engine runs. Either way, the template decides what is printed and may call
-//! what is registered on the engine. **Render only templates you trust.** Content written by
-//! untrusted authors is not supported by this release.
+//! Both PHP packages compile a string to PHP and run it. Here [`StringBlade`] has oxblade
+//! compile it to a program the engine runs. Either way, the template decides what is
+//! printed and may call what is registered on the engine. **Render only templates you
+//! trust.** For templates from authors you do not trust, use [`RestrictedBlade`], which runs
+//! a template as a small, fixed language over the data it is given.
 //!
 //! # Render a string
 //!
@@ -64,6 +65,7 @@ mod engine;
 pub mod error;
 mod limits;
 pub mod loader;
+mod restricted;
 mod template;
 
 #[cfg(feature = "laravel")]
@@ -75,6 +77,7 @@ pub use db::{DbOptions, DbTemplate, db_cache_key};
 pub use engine::{StandaloneBlade, StringBlade, StringBladeBuilder};
 pub use error::{Error, ErrorKind, LimitKind, TemplateLabel};
 pub use limits::Limits;
+pub use restricted::RestrictedBlade;
 pub use template::StringTemplate;
 
 /// The version of this crate.

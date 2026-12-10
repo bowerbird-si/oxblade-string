@@ -2,7 +2,7 @@
 
 use std::sync::{
     Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, Ordering as AtomicOrdering},
+    atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering},
 };
 
 use oxblade::{
@@ -13,21 +13,108 @@ use oxblade::{
         ComponentContext, Condition, DirectiveArgs, DirectiveContext, DirectiveOutput, Output,
         PrefixComponentRender,
     },
-    loader::{Loader, Source},
-    span::SourceMap,
+    loader::Loader,
     value::ValueMap,
 };
 use serde_json::Value as Json;
 
 use crate::{
-    cache::{Cache, CacheOptions, Clock, Digest, SystemClock, db_expired, string_expired},
+    cache::{Cache, CacheOptions, Clock, Digest, Found, SystemClock, db_expired, string_expired},
     data::{self, Markup},
     db::{DbOptions, DbTemplate, db_cache_key},
     error::{Error, ErrorKind, LimitKind, TemplateLabel},
     limits::Limits,
-    loader::{Current, ROOT, RootLoader},
+    loader::{Current, ROOT, Record, RootLoader},
     template::StringTemplate,
 };
+
+/// What the engine and its loader share: the compiled-template cache and the lock that
+/// makes compiles one at a time.
+pub(crate) struct Shared {
+    cache: Cache,
+    /// Held while a template is compiled.
+    compile_lock: Mutex<()>,
+    /// How many templates were compiled.
+    compiles: AtomicU64,
+}
+
+impl Shared {
+    fn new(cache: CacheOptions, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            cache: Cache::new(cache, clock),
+            compile_lock: Mutex::new(()),
+            compiles: AtomicU64::new(0),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.cache.now()
+    }
+
+    /// The program the engine renders for the template of the render in progress: the
+    /// key's entry when the plan's rule admits it for this content, else one compile.
+    ///
+    /// `prepared` is what the engine hands the compiler: the template, with the engine's
+    /// source hooks and template directives applied. The engine reaches this through its
+    /// loader on every path it compiles a view by, so this is the one place a string
+    /// template is compiled or reused by this crate.
+    pub(crate) fn compile_root(
+        &self,
+        record: &mut Record,
+        prepared: &str,
+        compile: &mut dyn FnMut() -> oxblade::error::Result<Program>,
+    ) -> oxblade::error::Result<Arc<Program>> {
+        let digest = Digest::of_parts(&record.text, prepared);
+        let now = record.plan.now;
+        if let Some(program) = self.reusable(record, digest, now) {
+            return Ok(program);
+        }
+        // One compile at a time per engine, so concurrent renders cannot multiply the work.
+        let _lock = self.compile_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        // Another render may have stored this content under the key meanwhile.
+        if let Some(program) = self.reusable(record, digest, now) {
+            return Ok(program);
+        }
+        let program = Arc::new(compile()?);
+        self.compiles.fetch_add(1, AtomicOrdering::Relaxed);
+        let bytes = prepared.len().max(record.text.len());
+        record.generation = self
+            .cache
+            .insert(&record.plan.key, digest, bytes, Arc::clone(&program), now);
+        Ok(program)
+    }
+
+    /// The key's program for this content, when the plan's rule lets this render reuse it.
+    fn reusable(&self, record: &mut Record, digest: Digest, now: u64) -> Option<Arc<Program>> {
+        let Found::Same(reused) = self.cache.find(&record.plan.key, digest) else {
+            return None;
+        };
+        if (record.plan.expired)(Found::Same(reused.clone()), now) {
+            return None;
+        }
+        record.generation = Some(reused.generation);
+        Some(reused.program)
+    }
+}
+
+/// One render: the template, the key its compiled form is stored under, and when that
+/// entry may be reused.
+pub(crate) struct Plan {
+    pub(crate) source: Arc<str>,
+    key: String,
+    /// When the render started.
+    now: u64,
+    expired: Expired,
+    /// PHP rewrites its compiled file on every database render: a reused entry is as good
+    /// as compiled again now.
+    touch_after_render: bool,
+}
+
+/// Whether the key's entry may be reused for a source with this digest at this time.
+type Expired = Box<dyn Fn(Found, u64) -> bool>;
+
+/// The label of a template that is too large to be keyed.
+const OVERSIZED: &str = "<too large>";
 
 /// Renders Blade templates that live in memory.
 ///
@@ -36,8 +123,8 @@ use crate::{
 /// views its loader finds for `@include` and `@extends`.
 ///
 /// **A template is code.** As in PHP, it can call every helper registered on the engine and
-/// print any data it is given without escaping. Render only templates you trust; content
-/// written by untrusted authors is not supported.
+/// print any data it is given without escaping. Render only templates you trust. For
+/// templates from authors you do not trust, use [`crate::RestrictedBlade`].
 ///
 /// ```
 /// use oxblade::loader::MemoryLoader;
@@ -51,12 +138,10 @@ use crate::{
 /// ```
 pub struct StringBlade<L> {
     env: Environment<RootLoader<L>>,
-    cache: Cache,
+    shared: Arc<Shared>,
     limits: Limits,
-    clock: Arc<dyn Clock>,
     force: AtomicBool,
     db: DbOptions,
-    compile_lock: Mutex<()>,
 }
 
 /// The engine's type over the loader that has no views.
@@ -67,11 +152,14 @@ impl<L: Loader> StringBlade<L> {
     ///
     /// `MemoryLoader::new()` gives templates no views to include.
     pub fn builder(loader: L) -> StringBladeBuilder<L> {
+        let shared = Arc::new(Shared::new(CacheOptions::default(), Arc::new(SystemClock)));
         StringBladeBuilder {
-            builder: Environment::builder(RootLoader { inner: loader }),
+            builder: Environment::builder(RootLoader {
+                inner: loader,
+                shared: Arc::clone(&shared),
+            }),
+            shared,
             limits: Limits::default(),
-            cache: CacheOptions::default(),
-            clock: Arc::new(SystemClock),
             db: DbOptions::default(),
         }
     }
@@ -84,8 +172,8 @@ impl<L: Loader> StringBlade<L> {
 
     /// The cache settings of this engine.
     #[must_use]
-    pub fn cache_options(&self) -> &CacheOptions {
-        self.cache.options()
+    pub fn cache_options(&self) -> CacheOptions {
+        self.shared.cache.options()
     }
 
     /// The database settings of this engine. PHP: `config('db-blade-compiler')`.
@@ -94,14 +182,30 @@ impl<L: Loader> StringBlade<L> {
         &self.db
     }
 
-    /// Makes every render compile its template again, or lets compiled templates be reused.
+    /// How many templates this engine has compiled.
+    ///
+    /// A render that reuses a compiled template does not count. Neither does a render that
+    /// oxblade serves from the program it keeps for the last template it rendered under
+    /// `<string>`, when the next render's template is byte-identical: that render compiles
+    /// nothing at all.
+    #[must_use]
+    pub fn compiles(&self) -> u64 {
+        self.shared.compiles.load(AtomicOrdering::Relaxed)
+    }
+
+    /// Makes renders compile their string templates again instead of reusing this engine's
+    /// entries for their keys, or lets compiled templates be reused.
     ///
     /// PHP: `setForceTemplateRecompile`, a development switch that ignores the reuse time.
+    /// It applies to string templates. A template that was not compiled since the switch
+    /// was turned on is compiled on its next render; after that, each render compiles it
+    /// again, unless oxblade serves it unchanged from its own program for `<string>`
+    /// (see [`Self::compiles`]).
     pub fn set_force_recompile(&self, on: bool) {
         self.force.store(on, AtomicOrdering::SeqCst);
     }
 
-    /// Whether every render compiles its template again.
+    /// Whether renders compile their string templates again.
     #[must_use]
     pub fn force_recompile(&self) -> bool {
         self.force.load(AtomicOrdering::SeqCst)
@@ -111,8 +215,7 @@ impl<L: Loader> StringBlade<L> {
     ///
     /// PHP: `view(['template' => …], $data)->render()`. `{{ }}` escapes the data.
     pub fn render(&self, template: &StringTemplate, data: &Json) -> Result<String, Error> {
-        let map = data::prepare(data, &[], &self.limits)?;
-        self.render_data(template, map, &RequestContext::default())
+        self.render_template(template, data, &[], &RequestContext::default())
     }
 
     /// Renders a template with data in which the application declares fields trusted markup.
@@ -125,26 +228,33 @@ impl<L: Loader> StringBlade<L> {
         data: &Json,
         markup: Markup<'_>,
     ) -> Result<String, Error> {
-        let map = data::prepare(data, markup, &self.limits)?;
-        self.render_data(template, map, &RequestContext::default())
+        self.render_template(template, data, markup, &RequestContext::default())
     }
 
     /// Renders a template with the request's facts: session, errors, user, environment.
     ///
     /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `auth()`) find it
-    /// themselves. Here the caller passes what the template may see.
+    /// themselves. Here the caller passes what the template may see. The request is not
+    /// measured against the data size limit: it holds the application's own values, which
+    /// the engine meters as work when it copies them. Pass only what the template needs.
     pub fn render_with_request<'a>(
         &self,
         template: &StringTemplate,
         data: &'a Json,
         request: &RequestContext<'a>,
     ) -> Result<String, Error> {
-        let map = data::prepare(data, &[], &self.limits)?;
-        self.render_data(template, map, request)
+        self.render_template(template, data, &[], request)
     }
 
     /// Renders a template source with a JSON object as its data and the default options.
     pub fn render_str(&self, source: &str, data: &Json) -> Result<String, Error> {
+        // Checked on the borrowed source, before anything copies or hashes it.
+        if source.len() > self.limits.template_bytes() {
+            return Err(self
+                .limits
+                .exceeded(LimitKind::TemplateBytes)
+                .with_label(TemplateLabel::new(OVERSIZED, None)));
+        }
         self.render(&StringTemplate::new(source), data)
     }
 
@@ -159,163 +269,137 @@ impl<L: Loader> StringBlade<L> {
     ///
     /// PHP: the fourth argument of `DbView::make()`, or `DbView::field()`.
     pub fn render_db_field(&self, model: &dyn DbTemplate, field: &str, data: &Json) -> Result<String, Error> {
-        let map = data::prepare(data, &[], &self.limits)?;
+        let key = db_cache_key(&model.table(), field, &model.id());
+        let label = TemplateLabel::new(&format!("db:{key}"), None);
         let Some(source) = model.field(field) else {
             return Err(Error::new(ErrorKind::MissingField {
                 field: field.to_owned(),
-            }));
+            })
+            .with_label(label));
         };
-        let key = db_cache_key(&model.table(), field, &model.id());
-        let label = TemplateLabel::new(&key, None);
+        // Checked on the borrowed field, before anything copies it.
+        if source.len() > self.limits.template_bytes() {
+            return Err(self.limits.exceeded(LimitKind::TemplateBytes).with_label(label));
+        }
+        let map = self
+            .prepare(data, &[])
+            .map_err(|error| error.with_label(label.clone()))?;
         let cache = self.db.cache();
         let updated_at = model.updated_at();
         // PHP rewrites its compiled file on every database render, so a reused entry counts
         // as compiled again now.
-        self.render_source(
-            Plan {
-                source: Arc::from(source.as_ref()),
-                label,
-                key: format!("db:{key}"),
-                expired: Box::new(move |entries, key, digest, _| {
-                    db_expired(cache, entries.find(key, digest), updated_at)
-                }),
-                touch_after_render: true,
-            },
-            map,
-            &RequestContext::default(),
-        )
+        let plan = Plan {
+            key: format!("db:{key}"),
+            now: self.shared.now(),
+            expired: Box::new(move |found, _| db_expired(cache, found, updated_at)),
+            touch_after_render: true,
+            source: Arc::from(source.as_ref()),
+        };
+        self.render_plan(plan, label, map, &RequestContext::default())
     }
 
-    fn render_data<'a>(
+    fn render_template<'a>(
         &self,
         template: &StringTemplate,
-        data: ValueMap<'a>,
+        data: &'a Json,
+        markup: Markup<'a>,
         request: &RequestContext<'a>,
     ) -> Result<String, Error> {
+        let (plan, label) = self.string_plan(template)?;
+        let map = self
+            .prepare(data, markup)
+            .map_err(|error| error.with_label(label.clone()))?;
+        self.render_plan(plan, label, map, request)
+    }
+
+    /// The plan of a string template, after the checks that read nothing but its length.
+    fn string_plan(&self, template: &StringTemplate) -> Result<(Plan, TemplateLabel), Error> {
+        let source = template.source_arc();
+        if source.len() > self.limits.template_bytes() {
+            // No key is derived from a template over the limit: that would read all of it
+            // to label an error.
+            let label = TemplateLabel::new(template.cache_key().unwrap_or(OVERSIZED), template.ref_key());
+            return Err(self.limits.exceeded(LimitKind::TemplateBytes).with_label(label));
+        }
         let key = template.effective_cache_key();
+        if key.len() > crate::cache::MAX_KEY_BYTES {
+            return Err(Error::config("a cache key is at most 1024 bytes"));
+        }
         let label = TemplateLabel::new(&key, template.ref_key());
         let ttl = template
             .expires_after()
-            .unwrap_or(self.cache.options().default_expires());
+            .unwrap_or(self.shared.cache.options().default_expires());
         let forced = self.force_recompile();
-        self.render_source(
-            Plan {
-                source: Arc::from(template.source()),
-                label,
-                key: format!("string:{key}"),
-                expired: Box::new(move |cache, key, digest, now| {
-                    string_expired(cache.find(key, digest), Some(ttl), forced, now)
-                }),
-                touch_after_render: false,
-            },
-            data,
-            request,
-        )
+        let plan = Plan {
+            key: format!("string:{key}"),
+            now: self.shared.now(),
+            expired: Box::new(move |found, now| string_expired(found, Some(ttl), forced, now)),
+            touch_after_render: false,
+            source,
+        };
+        Ok((plan, label))
     }
 
-    /// Reuses the compiled program when the plan allows it, else compiles the source once,
-    /// then renders. The compiled program is handed to the engine by the loader.
-    fn render_source<'a>(
+    fn prepare<'a>(&self, data: &'a Json, markup: Markup<'a>) -> Result<ValueMap<'a>, Error> {
+        data::prepare(data, markup, &self.limits)
+    }
+
+    /// Renders the plan's template. The loader hands the engine the compiled program, and
+    /// compiles it there when the plan's rule does not admit the key's entry.
+    fn render_plan<'a>(
         &self,
         plan: Plan,
+        label: TemplateLabel,
         data: ValueMap<'a>,
         request: &RequestContext<'a>,
     ) -> Result<String, Error> {
-        let Plan {
-            source,
-            label,
-            key,
-            expired,
-            touch_after_render,
-        } = plan;
-        if source.len() > self.limits.template_bytes() {
-            return Err(self.limits.exceeded(LimitKind::TemplateBytes).with_label(label));
-        }
-        let digest = Digest::of(&source);
-        let now = self.clock.now();
-        let program = if expired(&self.cache, &key, digest, now) {
-            Some(self.compile(&source, &key, digest, now, &label)?)
-        } else {
-            self.cache.program(&key)
-        };
-        let _current = Current::push(Arc::clone(&source), program);
-        let html = self
-            .env
-            .render_layers(ROOT, [data], request, None)
-            .map_err(|error| Error::from(error).with_label(label))?;
-        if touch_after_render {
-            self.cache.touch(&key, now);
+        let touch = plan.touch_after_render;
+        let now = plan.now;
+        let current = Current::push(plan);
+        let rendered = self.env.render_layers(ROOT, [data], request, None);
+        let generation = current.generation();
+        drop(current);
+        let html = rendered.map_err(|error| Error::from(error).with_label(label))?;
+        if touch && let Some(generation) = generation {
+            self.shared.cache.touch(generation, now);
         }
         Ok(html)
     }
-
-    fn compile(
-        &self,
-        source: &Arc<str>,
-        key: &str,
-        digest: Digest,
-        now: u64,
-        label: &TemplateLabel,
-    ) -> Result<Arc<Program>, Error> {
-        // One compile at a time per engine, so concurrent renders cannot multiply the work.
-        let _lock = self.compile_lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let _current = Current::push(Arc::clone(source), None);
-        let compiled = self
-            .env
-            .compile_source(&Source::new(ROOT, Arc::clone(source)), &mut SourceMap::new())
-            .map_err(|error| Error::from(error).with_label(label.clone()))?;
-        self.cache
-            .insert(key, digest, source.len(), Arc::clone(&compiled), now);
-        Ok(compiled)
-    }
 }
 
-/// One render: the source, the key it is stored under, and when that key may be reused.
-struct Plan {
-    source: Arc<str>,
-    label: TemplateLabel,
-    key: String,
-    expired: Expired,
-    /// PHP rewrites its compiled file on every database render: a reused entry is as good
-    /// as compiled again now.
-    touch_after_render: bool,
-}
-
-/// Whether the key's entry may be reused for a source with this digest at this time.
-type Expired = Box<dyn Fn(&Cache, &str, Digest, u64) -> bool>;
 /// Builds a [`StringBlade`]. Start with [`StringBlade::builder`].
 ///
 /// Every method takes the builder by value and returns it, so settings chain. A setting that
 /// is refused returns the error in its place.
 pub struct StringBladeBuilder<L> {
     builder: EnvironmentBuilder<RootLoader<L>>,
+    shared: Arc<Shared>,
     limits: Limits,
-    cache: CacheOptions,
-    clock: Arc<dyn Clock>,
     db: DbOptions,
 }
 
 impl<L: Loader> StringBladeBuilder<L> {
-    /// Sets the limits. Defaults: a 256 KiB template, 1 MiB of data, 1 MiB of output.
+    /// Sets the limits. Defaults: a 256 KiB template, 256 KiB of data, 1 MiB of output.
     #[must_use]
     pub fn limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
     }
 
-    /// Sets the size of the compiled-template cache and its default reuse time.
+    /// Sets the size of the compiled-template cache and the default reuse time of string
+    /// templates.
     ///
     /// PHP: `config('blade.secondsTemplateCacheExpires')`, 300 seconds by default.
     #[must_use]
-    pub fn cache(mut self, cache: CacheOptions) -> Self {
-        self.cache = cache;
+    pub fn cache(self, cache: CacheOptions) -> Self {
+        self.shared.cache.set_options(cache);
         self
     }
 
     /// Sets the clock the reuse rules read. The system clock is the default.
     #[must_use]
-    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
+    pub fn clock(self, clock: Arc<dyn Clock>) -> Self {
+        self.shared.cache.set_clock(clock);
         self
     }
 
@@ -328,8 +412,8 @@ impl<L: Loader> StringBladeBuilder<L> {
 
     /// Registers a function templates can call.
     ///
-    /// PHP: a global function, or a helper the application registers. Restricted to what the
-    /// application registers here.
+    /// PHP: a global function, or a helper the application registers. The engine's own
+    /// built-ins stay available to templates beside these.
     pub fn helper(mut self, name: &str, helper: Helper) -> Result<Self, Error> {
         check_name(name)?;
         self.builder = self.builder.helper(name, helper);
@@ -402,6 +486,11 @@ impl<L: Loader> StringBladeBuilder<L> {
 
     /// Applies any other registration oxblade's builder offers: components, creators,
     /// composers, include aliases, source hooks.
+    ///
+    /// Three settings stay the engine's whatever the closure does: the limits, the work
+    /// limit, and HTML mode, which `{{ }}` escaping depends on. Anything else the closure
+    /// turns on, such as oxblade's debug directives, changes what templates can do: it is
+    /// the application's decision, reviewed like the templates.
     pub fn extend(
         mut self,
         configure: impl FnOnce(EnvironmentBuilder<RootLoader<L>>) -> EnvironmentBuilder<RootLoader<L>>,
@@ -412,22 +501,24 @@ impl<L: Loader> StringBladeBuilder<L> {
 
     /// Builds the engine.
     pub fn build(self) -> Result<StringBlade<L>, Error> {
-        let options = Options {
-            double_encode: true,
-            limits: self.limits.engine(),
-        };
+        // The settings a closure in `extend` must not change: the budgets, the work limit,
+        // and HTML mode, which `{{ }}` escaping depends on.
+        let env = self
+            .builder
+            .options(
+                Options::default()
+                    .with_double_encode(true)
+                    .with_limits(self.limits.engine()),
+            )
+            .work_limit(self.limits.work())
+            .plain_text(false)
+            .build();
         Ok(StringBlade {
-            env: self
-                .builder
-                .options(options)
-                .work_limit(self.limits.work())
-                .build(),
-            cache: Cache::new(self.cache),
+            env,
+            shared: self.shared,
             limits: self.limits,
-            clock: self.clock,
             force: AtomicBool::new(false),
             db: self.db,
-            compile_lock: Mutex::new(()),
         })
     }
 }

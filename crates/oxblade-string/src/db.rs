@@ -52,7 +52,12 @@ pub trait DbTemplate {
     /// The table's name. PHP: `$model->getTable()`. Part of the cache key.
     fn table(&self) -> Cow<'_, str>;
 
-    /// The model's `id`. PHP: `$model->id`. Part of the cache key; empty when there is none.
+    /// The model's key, as PHP's `getCompiledPath` uses it. Part of the cache key.
+    ///
+    /// PHP reads `$model->id` when the model has no `primaryKey` attribute, and otherwise
+    /// that attribute: a scalar as it is, or an array joined with `_`. Return what PHP would
+    /// use for this row: its `id` for a model without such an attribute. Empty when there
+    /// is none: PHP concatenates null as an empty string.
     fn id(&self) -> Cow<'_, str>;
 
     /// When the row was last updated, in seconds since the Unix epoch.
@@ -95,12 +100,13 @@ impl DbOptions {
         &self.default_field
     }
 
-    /// Whether the compiled-template cache is used for database templates. Default: `false`.
-    /// PHP: `cache`.
+    /// Whether a compiled database template may be reused. Default: `false`. PHP: `cache`.
     ///
-    /// In PHP the setting changes only what `isExpired()` reports: `DbView` recompiles on
-    /// every render either way. Here a compiled template is reused while its content is the
-    /// same, whatever the setting.
+    /// On: a compiled template is reused while its content is the same and the row's
+    /// `updated_at` is older than the entry, which a successful render dates as of that
+    /// render. Off: the template is compiled again on every render. In PHP the setting
+    /// changes only what `isExpired()` reports: `DbView` rewrites its compiled file on
+    /// every render either way, so the output is the same.
     #[must_use]
     pub const fn cache(&self) -> bool {
         self.cache
@@ -127,11 +133,12 @@ impl DbOptions {
 
 /// The key a database template is stored under.
 ///
-/// PHP: `getCompiledPath($model)`, which is
-/// `md5(strtolower(str_replace(['-', '.'], '_', 'db_' . $table . '_' . $field . '_' . $id)))`.
-/// PHP writes a compiled file of that name; here the key only names the cached template.
+/// PHP: `getCompiledPath($model)`. PHP joins `'db_' . $table . '_' . $field . '_' . $id`,
+/// replaces `-` and `.` with `_`, lower-cases ASCII letters, and takes the MD5:
+/// `md5(strtolower(str_replace(['-', '.'], '_', $path)))`. PHP writes a compiled file of
+/// that name; here the key only names the cached template.
 ///
-/// The third argument is PHP's `$model->id`.
+/// The third argument is the model's key as [`DbTemplate::id`] returns it.
 ///
 /// ```
 /// assert_eq!(
@@ -141,8 +148,16 @@ impl DbOptions {
 /// ```
 #[must_use]
 pub fn db_cache_key(table: &str, field: &str, id: &str) -> String {
-    let path = format!("db_{table}_{field}_{id}");
-    md5_hex(&path.to_lowercase().replace(['-', '.'], "_"))
+    // PHP 8's strtolower is ASCII-only: other letters keep their case.
+    let path: String = format!("db_{table}_{field}_{id}")
+        .chars()
+        .map(|character| match character {
+            'A'..='Z' => character.to_ascii_lowercase(),
+            '-' | '.' => '_',
+            _ => character,
+        })
+        .collect();
+    md5_hex(&path)
 }
 
 #[cfg(test)]
@@ -170,6 +185,16 @@ mod tests {
         assert_ne!(
             db_cache_key("templates", "excerpt", "4"),
             db_cache_key("templates", "content", "4")
+        );
+        // PHP's strtolower leaves letters outside ASCII alone: "db_tÉ_1_2_content_4".
+        assert_eq!(
+            db_cache_key("TÉ-1.2", "content", "4"),
+            "c302f0ffbc815ef7882531b79c73f9f2"
+        );
+        // A composite key is joined with underscores, as PHP joins it.
+        assert_eq!(
+            db_cache_key("templates", "content", "4_5"),
+            db_cache_key("templates", "content", &["4", "5"].join("_"))
         );
     }
 
