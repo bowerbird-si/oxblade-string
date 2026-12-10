@@ -43,6 +43,8 @@ oxblade keeps the program of the last template it rendered under `<string>`. A r
 source is byte-identical to the previous render's takes that program without asking this crate:
 it compiles nothing, whatever the key, the reuse time or the force switch say. The output is
 the same, because the program is. After a different template, the rules above apply again.
+An engine with an unkeyed source hook is the exception: oxblade asks this crate on every
+render there.
 
 Rendering the same unchanged template again and again is therefore the cheap case: one compile.
 
@@ -68,8 +70,8 @@ the number of distinct templates an application renders.
 
 ## Threads
 
-The engine's compiler turns one string template at a time into a program per engine. Included
-views, and the steps before that final compilation, are not serialized, so concurrent renders
-can multiply that part of the work.
+The engine's compiler turns one string template at a time into a program, in every engine of
+the process. Included views, and the steps before that final compilation, are not serialized,
+so concurrent renders can multiply that part of the work.
 A render takes the program it uses together with the checks that admit it, under the cache's
 lock, so another render replacing the key's entry in between cannot change what it renders.

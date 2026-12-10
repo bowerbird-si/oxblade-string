@@ -126,7 +126,8 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
   error that holds the dump.
 - An unbalanced `{{ $name }` is a compile error with its line and column. PHP prints it as text.
 - A condition is a boolean. `@if($items)` and `@if($name)` are render errors here: write
-  `items.len() > 0` or `name != ''`. `@isset` and `@empty` keep PHP's meaning.
+  `items.len() > 0`, or for a string `name != '' && name != '0'`, because PHP reads an empty
+  string and `"0"` as false. `@isset` and `@empty` keep PHP's meaning.
 
 **Markup and data**
 
@@ -175,7 +176,7 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
   and nothing is discovered automatically. It does not replace the framework's view factory,
   file compiler or engine resolver, and it is never deferred (`provides()`).
 - `STRING_BLADE_CACHE_TIMEOUT` is read as whole seconds, and an unreadable value gives the
-  default. PHP passes `env()` through and treats what it cannot use as zero.
+  default. PHP passes `env()` through: null becomes zero, and other values stay.
 - The file compiler's force-recompile switch belongs to the application's own view engine.
   `StringBlade::set_force_recompile` covers string templates.
 
@@ -245,7 +246,7 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 The engine is `oxblade` 0.5.
 
 <!-- kit:counts -->
-85 tests · 157 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+91 tests · 157 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

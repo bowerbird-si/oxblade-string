@@ -41,9 +41,9 @@ The language:
 - Expressions of literals, fields of the data and loop items, `!`, `??`, `&&`, `||`, `==` and
   `!=`.
 
-A field or an index that is not there is an error, unless the lookup is optional. `a?.b` and
-`items[3]?.x` give null for what is missing: `{{ a?.b }}` prints nothing, and
-`{{ a?.b ?? 'none' }}` prints the fallback.
+A field or an index that is not there is an error, unless the lookup is optional or `??`
+follows it. `a?.b` and `items[3]?.x` give null for what is missing, so `{{ a?.b }}` prints
+nothing; `{{ a?.b ?? 'none' }}` and `{{ missing ?? 'none' }}` print the fallback.
 
 Everything else is refused with an error that names the line and column: raw `{!! … !!}`,
 `@php`, `@let` and `@code`, every function and method call, `@include`, components, sections,
@@ -86,7 +86,8 @@ both engines: oxblade prints such a number through a float, which changes its la
 PHP helpers read the request themselves: `@csrf`, `@error`, `@env`, `session()`. A template
 sees request facts only when the application passes them with `render_with_request`: the
 session, the validation errors, the user and the environment name. Without them `@csrf` fails
-for lack of a session token, and the environment is `production`.
+for lack of a session token, and the environment is `production`. A user in the request reaches
+`@auth`, `@guest` and `auth_user` inside them; there is no `auth()` function.
 
 The request is not measured against the data size limit, and nothing else bounds it. Pass only
 what the template may see, and keep it small.
@@ -107,9 +108,9 @@ PHP has no limits. Every render on `StringBlade` is bounded:
 | Evaluation work | 2^27 work units | `Limits::with_work` |
 
 The template size and the data depth and size are checked before anything is parsed or read
-recursively. The data's size is its JSON length, keys included, plus the name and text of each
-markup entry. The others are the engine's budgets while a render runs; the number of entries
-in the data is not checked on its own, only what a render does with them. A limit is an
+recursively. The data's size is its JSON length, keys included, plus the name, the text and
+one byte for each markup entry. The others are the engine's budgets while a render runs; the
+number of entries in the data is not checked on its own, only what a render does with them. A limit is an
 `ErrorKind::Limit`. `with_work` refuses `usize::MAX`, which oxblade reads as unlimited: a
 render here is always bounded.
 
@@ -137,9 +138,9 @@ a template you trusted: review loops over large values as you review any code. L
 `Limits::with_work` for engines whose templates nobody reviews, and use the restricted engine
 for authors you do not trust.
 
-The engine's compiler turns one string template at a time into a program per engine. Included
-views, and the steps before that final compilation (source hooks, lexing, directive expansion),
-are not serialized. The compiled-template cache is bounded, so memory does not grow with the
+The engine's compiler turns one string template at a time into a program, in every engine of
+the process. Included views, and the steps before that final compilation (source hooks, lexing,
+directive expansion), are not serialized. The compiled-template cache is bounded, so memory does not grow with the
 number of distinct templates rendered. [Caching](caching.md#size) has its sizes. The engine
 also keeps one program per view name, including the last template it rendered.
 

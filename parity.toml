@@ -705,9 +705,9 @@ reason = 'Every string template is rendered under the reserved name `<string>`, 
 
 [[ability]]
 id = "string.config.env-raw"
-upstream = "wpb/string-blade-compiler: config/blade.php returns env('STRING_BLADE_CACHE_TIMEOUT') as it is; the compiler treats what it cannot use as zero"
+upstream = "wpb/string-blade-compiler: config/blade.php returns env('STRING_BLADE_CACHE_TIMEOUT') as it is; the string view substitutes zero only for a null value"
 status = "diverged"
-reason = "The Laravel provider reads the variable as a non-negative whole number of seconds, and a missing, empty or unreadable value gives the default of 300 seconds."
+reason = "The Laravel provider reads the variable as a non-negative whole number of seconds, and a missing, empty or unreadable value gives the default of 300 seconds, where PHP keeps what it cannot use and fails when a compiled template's age is checked."
 tests = ["crates/oxblade-string/src/laravel/mod.rs::missing_or_unreadable_environment_timeout_is_the_default"]
 
 [[ability]]
@@ -739,5 +739,5 @@ tests = ["crates/oxblade-string/src/data.rs::integers_above_the_signed_range_are
 id = "blade.conditions-boolean"
 upstream = "Laravel Blade: @if, @else and @unless decide by PHP's truthiness on any value"
 status = "diverged"
-reason = "A condition is a boolean. `@if($items)` and `@if($name)` are render errors here: write `items.len() > 0` or `name != ''`. `@isset` and `@empty` keep PHP's meaning."
+reason = "A condition is a boolean. `@if($items)` and `@if($name)` are render errors here: write `items.len() > 0`, or for a string `name != '' && name != '0'`. `@isset` and `@empty` keep PHP's meaning."
 tests = ["crates/oxblade-string/tests/engine.rs::conditions_are_booleans"]

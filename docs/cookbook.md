@@ -90,7 +90,7 @@ code: review who can write it. If readers can write it, render it with the restr
 ## A template its reader wrote
 
 **Goal.** Let a user write the text of a notification, with names and counts filled in, without
-letting that text run code or print markup.
+letting that text run code or print a data value as markup.
 
 ```rust
 use std::error::Error;

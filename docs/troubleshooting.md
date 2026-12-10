@@ -2,14 +2,25 @@
 
 Symptom, cause and fix for the failures you are most likely to meet.
 
-## `undefined variable or constant \`name\``
+## `expected an expression`
 
-**Symptom.** A render fails with an `undefined variable or constant` message that names the variable and its position, such as `<string>:1:5`.
+**Symptom.** A render fails with `expected an expression` at the start of an echo, such as
+`<string>:1:4` after `{{ `.
 
-**Cause.** The template uses PHP's syntax, `{{ $name }}`, or reads a field the data does not
-have. oxblade expressions are Rust-style, and a missing field is an error, not an empty string.
+**Cause.** The template uses PHP's syntax, `{{ $name }}`. A `$` starts no expression in
+oxblade, so the template does not compile.
 
-**Fix.** Write `{{ name }}`. For a field that may be absent, write `{{ name ?? '' }}`.
+**Fix.** Write `{{ name }}`. oxblade expressions are Rust-style.
+
+## `undefined variable or constant`
+
+**Symptom.** A render fails with `undefined variable or constant`, naming the variable and its
+position, such as `<string>:1:4`.
+
+**Cause.** The template reads a field the data does not have. A missing field is an error, not
+an empty string.
+
+**Fix.** Pass the field, or write `{{ name ?? '' }}` for one that may be absent.
 
 ## `raw echo requires trusted HTML`
 
@@ -30,8 +41,9 @@ which prints nothing: the crate never prints a plain value as markup.
 **Cause.** The condition is not a boolean: `@if(items)`, `@if(name)` or `@unless(items)`. PHP
 decides by truthiness; oxblade expressions are Rust-style and a condition is a boolean.
 
-**Fix.** Say what you mean: `@if(items.len() > 0)`, `@if(name != '')` or `@if(n != 0)`.
-`@isset` and `@empty` keep PHP's meaning, so `@empty(items)` and `@isset(name)` work as in PHP.
+**Fix.** Say what you mean: `@if(items.len() > 0)`, `@if(n != 0)`, or for a string
+`@if(name != '' && name != '0')`. `@isset` and `@empty` keep PHP's meaning, so `@empty(items)`
+and `@isset(name)` work as in PHP.
 
 ## `PHP is not supported in Rust Blade`
 

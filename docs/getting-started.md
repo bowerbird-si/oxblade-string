@@ -8,6 +8,8 @@ template you render.
 ```shell
 cargo add oxblade-string --git https://github.com/bowerbird-si/oxblade-string
 cargo add oxblade@0.5
+cargo add serde_json
+```
 
 ## Build an engine
 

@@ -32,7 +32,7 @@ The README's "Differences from PHP" and `parity.toml` list every one. The main o
 - An edited template is seen at once under a reused cache key. PHP keeps rendering the old
   template until its reuse time ends.
 - A raw echo prints a field declared with `render_with_markup` and is a render error on plain
-  data. PHP prints any string raw.
+  data, except null, which prints nothing. PHP prints any string raw.
 - A missing model field is an error. PHP renders an empty string.
 - PHP blocks are compile errors; oxblade has no PHP.
 - Limits on every render. PHP has none.

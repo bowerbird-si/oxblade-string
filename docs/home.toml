@@ -20,7 +20,7 @@ text = "A template is at most 256 KiB, its data 256 KiB and 64 levels deep, and 
 
 [[feature]]
 title = "Markup only by declaration"
-text = "A raw echo prints a field the application declares with `render_with_markup`, and fails on plain data. `@php` and `<?php` are compile errors."
+text = "A raw echo prints a field the application declares with `render_with_markup`, and fails on plain data; null prints nothing. `@php` and `<?php` are compile errors."
 
 [[feature]]
 title = "Laravel for Rust"

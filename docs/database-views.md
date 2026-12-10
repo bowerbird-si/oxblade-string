@@ -55,8 +55,8 @@ use serde_json::json;
 // render_db renders the default field, `content`.
 let html = blade.render_db(&page, &json!({ "title": "Home" }))?;
 
-// render_db_field renders one field: PHP's fourth argument of make(), or field().
-let html = blade.render_db_field(&page, "excerpt", &json!({ "title": "Home" }))?;
+// render_db_field renders the field you name: PHP's fourth argument of make(), or field().
+let html = blade.render_db_field(&page, "content", &json!({ "title": "Home" }))?;
 ```
 
 Only the data passed is in scope, as in PHP: the model's other fields, its id and the

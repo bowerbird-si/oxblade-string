@@ -71,10 +71,11 @@ When the application does not set `StringBladeConfig`, the provider reads
 STRING_BLADE_CACHE_TIMEOUT=600
 ```
 
-This is a deliberate difference from PHP. PHP's `config/blade.php` returns `env()` as it is,
-and its string compiler treats a value it cannot use as zero, which compiles on every render.
-Here a missing, empty or unreadable value gives the default of 300 seconds, and zero has to be
-written out. An application's configuration wins over the environment.
+This is a deliberate difference from PHP. PHP's `config/blade.php` returns `env()` as it is.
+Its string view substitutes zero, which compiles on every render, only for a null value; any
+other value stays, and text that is not a number fails when a compiled template's age is
+checked. Here a missing, empty or unreadable value gives the default of 300 seconds, and zero
+has to be written out. An application's configuration wins over the environment.
 
 ## What the provider does not do
 

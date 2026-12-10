@@ -14,13 +14,13 @@ here. Templates change too: oxblade expressions are Rust-style.
 | `@foreach ($items as $item)` | `@foreach(item in items)` |
 | `@foreach ($items as $key => $item)` | `@foreach((key, item) in items)` |
 | `@for ($i = 0; $i < 3; $i++)` | `@for(i in 0..3)` |
-| `@while ($n > 0) {{ $n }} <?php $n--; ?> @endphp` | `@let(mut n = 2)@while(n > 0){{ n }} @code(n -= 1)@endwhile` |
+| `@while ($n > 0) {{ $n }} @php $n--; @endphp @endwhile` | `@let(mut n = 2)@while(n > 0){{ n }} @code(n -= 1)@endwhile` |
 | `{{ strtoupper($name) }}` | `{{ name.upper() }}` |
 | `{{ $loop->iteration }}` | `{{ loop.iteration }}` |
 | `@include('view', ['a' => 1])` | `@include('view', { a: 1 })` |
 | `@php … @endphp`, `<?php … ?>` | none: a compile error |
 | `@if ($items)` | `@if(items.len() > 0)` |
-| `@if ($name)` | `@if(name != '')` |
+| `@if ($name)` | `@if(name != '' && name != '0')` |
 
 An `@` right after a word character is literal text, in PHP's Blade as in oxblade: write
 `x @endsection`, not `x@endsection`.

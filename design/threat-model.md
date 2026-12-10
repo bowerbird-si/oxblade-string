@@ -45,7 +45,7 @@ Goal: markup injection (cross-site scripting) through a value a template prints.
   translation, as Laravel's directives do), `@json` and `@js` as directives and as expressions
   (encoded text), and a request value the application itself made trusted markup. Each is
   listed in `docs/security.md`; the `render` fuzz target holds a canary that no other spelling
-  may print, and a test pins each construct.
+  may print, and a test pins each construct a template reaches without application registrations.
 - On `RestrictedBlade` a raw echo is refused and every echo escapes. The `restricted` fuzz
   target holds the same canary.
 - Data is JSON only. It cannot carry a callable or an object with methods into the template.
@@ -99,11 +99,12 @@ Goal: denial of service. Every render is bounded before and during execution.
   is queued, so a wide value is refused without holding its width. The recursion of the second
   pass is bounded by the first. Parsing JSON from text is the caller's step, and `serde_json`
   limits its own depth.
-- The data's size is its JSON length, keys included, plus the name and text of each markup
-  entry.
-- The engine's compiler turns one string template at a time into a program per engine.
-  Included views, and the steps before that final compilation (source hooks, lexing, directive
-  expansion), are not serialized, so concurrent renders can multiply that part of the work.
+- The data's size is its JSON length, keys included, plus the name, the text and one byte for
+  each markup entry.
+- The engine's compiler turns one string template at a time into a program, in every engine
+  of the process. Included views, and the steps before that final compilation (source hooks,
+  lexing, directive expansion), are not serialized, so concurrent renders can multiply that
+  part of the work.
 - Nothing of the render in progress is held while the compiler runs. An echo-source transform
   may render on the same thread, on this engine or on another, and a compile started inside a
   compile does not take the lock twice.
