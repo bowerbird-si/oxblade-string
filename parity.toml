@@ -341,7 +341,8 @@ tests = ["conformance/cases/string.json#string.file-compiler.force-direct"]
 [[ability]]
 id = "string.facade"
 upstream = "wpb/string-blade-compiler: the StringBlade facade (it throws on Laravel 13.45)"
-status = "covered"
+status = "diverged"
+reason = "There is no facade. With the `laravel` feature the provider registers `StringBlade<FilesystemLoader>` in the container, and an application resolves that type or binds an engine of its own."
 tests = ["crates/oxblade-string/tests/laravel.rs::provider_resolves_one_shared_renderer_that_renders_strings", "conformance/cases/string.json#string.facade"]
 
 [[ability]]
@@ -564,7 +565,8 @@ tests = ["crates/oxblade-string/src/cache.rs::database_expiry_decisions_match_ph
 [[ability]]
 id = "db.compiler"
 upstream = "flynsarmy/db-blade-compiler: the compiler copies the application's tags, extensions and directives when constructed"
-status = "covered"
+status = "diverged"
+reason = "There is no separate compiler object, and nothing is copied from the application's compiler: the engine compiles, and a directive, tag or extension is registered once on `StringBladeBuilder`, for string and database templates alike."
 tests = ["crates/oxblade-string/tests/engine.rs::registrations_reach_a_model_field", "conformance/cases/db.json#db.compiler-copied-directive"]
 
 [[ability]]
@@ -603,13 +605,15 @@ tests = ["conformance/cases/db.json#db.provider.publishes"]
 [[ability]]
 id = "db.provider.provides"
 upstream = "flynsarmy/db-blade-compiler: provides() returns an empty list"
-status = "covered"
+status = "diverged"
+reason = "There is no deferred provider and so no `provides()`: the provider registers the engine when the application registers its providers."
 tests = ["crates/oxblade-string/tests/laravel.rs::provider_renders_the_configured_model_field", "conformance/cases/db.json#db.provider.provides"]
 
 [[ability]]
 id = "db.facade"
 upstream = "flynsarmy/db-blade-compiler: the DbView facade"
-status = "covered"
+status = "diverged"
+reason = "There is no facade: the provider registers `StringBlade<FilesystemLoader>`, the same engine for string and database templates, and an application resolves that type."
 tests = ["crates/oxblade-string/tests/laravel.rs::provider_renders_the_configured_model_field", "conformance/cases/db.json#db.facade"]
 
 [[ability]]
@@ -657,7 +661,8 @@ tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "cr
 [[ability]]
 id = "db.field-type"
 upstream = "flynsarmy/db-blade-compiler: a field that is not a string throws a TypeError"
-status = "covered"
+status = "diverged"
+reason = "`DbTemplate::field` returns a string or `None`: a field that is not a string is `ErrorKind::MissingField`, where PHP throws a TypeError."
 tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.field-type"]
 
 [[ability]]
@@ -666,3 +671,59 @@ upstream = "flynsarmy/db-blade-compiler: compiled files need storage/app/db-blad
 status = "diverged"
 reason = "Nothing is written to disk, so no directory has to exist."
 tests = ["conformance/cases/db.json#db.storage-directory-missing"]
+
+[[ability]]
+id = "string.view.get-view-template"
+upstream = "wpb/string-blade-compiler: StringView::getViewTemplate()"
+status = "covered"
+tests = ["crates/oxblade-string/src/template.rs::keys_match_php"]
+
+[[ability]]
+id = "string.view.null-template"
+upstream = "wpb/string-blade-compiler: view(['template' => null]) renders, with a name of its own"
+status = "diverged"
+reason = 'A template here is a string. `StringTemplate::new("")` is the empty template; there is no null source.'
+tests = ["conformance/cases/string.json#string.composers-null-template"]
+
+[[ability]]
+id = "string.view.with-errors"
+upstream = "wpb/string-blade-compiler: the view object's withErrors(), inherited from Laravel's View"
+status = "diverged"
+reason = "There is no view object. Pass the validation errors in the request with `render_with_request`, where `@error` reads them."
+
+[[ability]]
+id = "string.view.render-sections"
+upstream = "wpb/string-blade-compiler: the view object's renderSections(), inherited from Laravel's View"
+status = "diverged"
+reason = "There is no view object and sections are not returned. A template extends a layout with `@extends` and `@yield`, and the render returns the whole page."
+
+[[ability]]
+id = "string.composers-name"
+upstream = "wpb/string-blade-compiler: a creator or composer matches md5($template), the view's name"
+status = "diverged"
+reason = 'Every string template is rendered under the reserved name `<string>`, and a creator or composer matches that name.'
+
+[[ability]]
+id = "string.config.env-raw"
+upstream = "wpb/string-blade-compiler: config/blade.php returns env('STRING_BLADE_CACHE_TIMEOUT') as it is; the compiler treats what it cannot use as zero"
+status = "diverged"
+reason = "The Laravel provider reads the variable as a non-negative whole number of seconds, and a missing, empty or unreadable value gives the default of 300 seconds."
+tests = ["crates/oxblade-string/src/laravel/mod.rs::missing_or_unreadable_environment_timeout_is_the_default"]
+
+[[ability]]
+id = "string.provider.autodiscovery"
+upstream = "wpb/string-blade-compiler: Composer discovers the provider and registers the facade alias"
+status = "diverged"
+reason = "Nothing is discovered automatically: the application adds `StringBladeServiceProvider` to its providers, and there is no facade alias."
+
+[[ability]]
+id = "db.provider.autodiscovery"
+upstream = "flynsarmy/db-blade-compiler: Composer discovers the provider and registers the facade alias"
+status = "diverged"
+reason = "Nothing is discovered automatically: the application adds `StringBladeServiceProvider` to its providers, and there is no facade alias."
+
+[[ability]]
+id = "db.make.merge-data"
+upstream = "flynsarmy/db-blade-compiler: DbView::make($model, $data, $mergeData)"
+status = "diverged"
+reason = "There is one data argument. Merge the data before the call."
