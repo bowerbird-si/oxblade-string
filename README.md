@@ -17,8 +17,8 @@ so does it: render only templates you trust there. See [Security](docs/security.
 
 ```toml
 [dependencies]
-oxblade = "0.5"
-oxblade-string = "0.1"
+oxblade = "0.6"
+oxblade-string = "0.2"
 serde_json = "1"
 ```
 
@@ -222,7 +222,7 @@ In a Laravel for Rust application, add the provider with the `laravel` feature. 
 `STRING_BLADE_CACHE_TIMEOUT` and registers one engine over `resources/views`:
 
 ```toml
-oxblade-string = { version = "0.1", features = ["laravel"] }
+oxblade-string = { version = "0.2", features = ["laravel"] }
 ```
 
 ```rust
@@ -240,10 +240,10 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `oxblade-string` | `laravel-rust` 0.2 | 0.2.0 | 0.2.0 | 1.99 |
+| `oxblade-string` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
 <!-- /kit:compatibility -->
 
-The engine is `oxblade` 0.5.
+The engine is `oxblade` 0.6.
 
 <!-- kit:counts -->
 91 tests · 157 PHP fixtures · 4 fuzz targets (counted by `kit readme`)

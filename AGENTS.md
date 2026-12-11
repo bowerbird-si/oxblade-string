@@ -2,7 +2,7 @@
 
 Rust port of wpb/string-blade-compiler: render Blade templates from strings and model fields with oxblade.
 
-This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/35ab5a4f344e73b6d98b39c2ca04351b675607e7/STANDARDS.md)
+This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/23086d6ac61598f9590b1d93d0cfd0ee86e18a1d/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the
 matching one before you start:
 

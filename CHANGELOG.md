@@ -6,6 +6,38 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+Requires `oxblade` 0.6 and `laravel-rust` 0.3 (was `oxblade` 0.5 and `laravel-rust` 0.2).
+
+### Changed
+
+- **Breaking:** requires `oxblade` 0.6 (was 0.5.2) and `laravel-rust` 0.3 (was 0.2, feature `laravel`).
+
+### Migration from 0.1
+
+Update `oxblade`, `oxblade-string`, and (with the `laravel` feature) `laravel-rust` together. No
+changes are needed to `StringBlade`, `RestrictedBlade`, `StringBladeServiceProvider`, or templates.
+
+Before:
+
+```toml
+[dependencies]
+oxblade = "0.5"
+oxblade-string = "0.1"
+```
+
+After:
+
+```toml
+[dependencies]
+oxblade = "0.6"
+oxblade-string = "0.2"
+```
+
+With the `laravel` feature, bump `laravel-rust` to `"0.3"` and `oxblade-string` to
+`{ version = "0.2", features = ["laravel"] }`.
+
 ## [0.1.1] - 2026-12-10
 
 ### Fixed

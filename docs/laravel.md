@@ -7,7 +7,7 @@ Register `StringBladeServiceProvider` in Laravel for Rust and configure cache ti
 Enable the `laravel` feature and add the provider to the application:
 
 ```toml
-oxblade-string = { version = "0.1", features = ["laravel"] }
+oxblade-string = { version = "0.2", features = ["laravel"] }
 ```
 
 ```rust
@@ -80,7 +80,7 @@ has to be written out. An application's configuration wins over the environment.
 
 PHP's `wpb/string-blade-compiler` replaces the application's view factory, so a string template
 shares the application's compiler, view finder and shared data. `flynsarmy/db-blade-compiler`
-replaces none of them. In Laravel for Rust 0.2 an engine receives a template only after the
+replaces none of them. In Laravel for Rust 0.3 an engine receives a template only after the
 framework resolved a view file, so a package cannot hand the application's Blade engine an
 in-memory source.
 

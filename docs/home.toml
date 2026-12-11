@@ -1,6 +1,6 @@
-tagline = "Blade templates from strings and model fields with oxblade, with a restricted engine for untrusted authors"
+tagline = "Blade templates from strings and model fields with oxblade 0.6, with a restricted engine for untrusted authors"
 lead = "A Rust port of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler`, tested against 157 fixtures that PHP itself generates. `StringBlade` renders a template you trust from a string or a model field, with PHP's cache keys and reuse rules, a bounded cache and limits on every render. `RestrictedBlade` renders a template from an author you do not trust as a small, fixed language over the data it is given."
-install = "cargo add oxblade-string"
+install = "cargo add oxblade-string@0.2"
 
 [[feature]]
 title = "What the PHP packages give"
@@ -24,7 +24,7 @@ text = "A raw echo prints a field the application declares with `render_with_mar
 
 [[feature]]
 title = "Laravel for Rust"
-text = "The `laravel` feature registers the engine as a service, configured from `StringBladeConfig` or `STRING_BLADE_CACHE_TIMEOUT`."
+text = "The `laravel` feature registers the engine as a service in Laravel for Rust 0.3, configured from `StringBladeConfig` or `STRING_BLADE_CACHE_TIMEOUT`."
 
 [[example]]
 title = "Render a string"
