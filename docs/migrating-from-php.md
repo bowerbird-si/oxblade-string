@@ -115,3 +115,12 @@ See [Laravel](laravel.md).
 
 [`parity.toml`](../parity.toml) lists each ability of the two packages with the tests that
 cover it, or the reason it differs. The README's "Differences from PHP" groups the reasons.
+
+
+A namespace registered before or after Laravel resolves its view factory can be lost when PHP
+replaces that factory. Supply the namespace through the Rust engine's loader. Register custom
+conditions once on that engine. PHP can render an explicit null source with its own view name.
+Use an empty string source to render empty output in Rust. PHP returns a section map from
+`renderSections()`. Render a layout with `@extends` and `@yield` to get its complete output here.
+For `withErrors()`, put the validation messages in a request context and render with
+`render_with_request`.

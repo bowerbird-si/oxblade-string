@@ -9,13 +9,14 @@ use std::{
 
 use oxblade::compile::Program;
 use oxblade::{
+    engine::RenderBudget,
     error::{Error, ErrorKind, Result},
     loader::{CompileConfig, Loader, Source},
     span::{FileId, SourceMap},
 };
 
 use crate::{
-    cache::{Digest, Found},
+    cache::{Found, Identity},
     engine::{Plan, Shared},
 };
 
@@ -134,6 +135,8 @@ impl Shared {
         &self,
         index: usize,
         prepared: &str,
+        file: FileId,
+        config: &CompileConfig,
         compile: &mut dyn FnMut() -> Result<Program>,
     ) -> Result<Arc<Program>> {
         // What the render needs from its record, copied, so that nothing is held.
@@ -142,8 +145,8 @@ impl Shared {
             let record = &records[index];
             (Arc::clone(&record.text), record.plan.key.clone(), record.plan.now)
         });
-        let digest = Digest::of_parts(&text, prepared);
-        if let Some(program) = self.reusable(index, digest, now) {
+        let identity = Identity::new(&text, prepared, file, config);
+        if let Some(program) = self.reusable(index, &identity, now) {
             return Ok(program);
         }
         // One string template at a time is turned into a program, in every engine of the
@@ -151,14 +154,14 @@ impl Shared {
         // the program is stored, so a render that waited for it finds it.
         let compiling = enter_compile();
         // Another render may have stored this content under the key meanwhile.
-        if let Some(program) = self.reusable(index, digest, now) {
+        if let Some(program) = self.reusable(index, &identity, now) {
             return Ok(program);
         }
         let program = Arc::new(compile()?);
         self.compiles.fetch_add(1, Ordering::Relaxed);
         let generation = self.cache.insert(
             &key,
-            digest,
+            identity,
             prepared.len().max(text.len()),
             Arc::clone(&program),
             now,
@@ -170,11 +173,11 @@ impl Shared {
 
     /// The key's program for this content, when the plan's rule lets this render reuse it.
     /// Runs no application code, so it holds the record's borrow throughout.
-    fn reusable(&self, index: usize, digest: Digest, now: u64) -> Option<Arc<Program>> {
+    fn reusable(&self, index: usize, identity: &Identity, now: u64) -> Option<Arc<Program>> {
         CURRENT.with(|current| {
             let mut records = current.borrow_mut();
             let record = &mut records[index];
-            let found = self.cache.find(&record.plan.key, digest);
+            let found = self.cache.find(&record.plan.key, identity);
             let Found::Same(reused) = found else {
                 return None;
             };
@@ -204,6 +207,53 @@ impl<L: Loader> Loader for RootLoader<L> {
                 })
                 .ok_or_else(missing)
         })
+    }
+
+    fn load_entry(&self, name: &str) -> Result<Source> {
+        if name == ROOT {
+            self.load(name)
+        } else {
+            self.inner.load_entry(name)
+        }
+    }
+
+    fn region_root_lookup(&self, name: &str) -> bool {
+        name != ROOT && self.inner.region_root_lookup(name)
+    }
+
+    fn region_source_uses_root_lookup(&self, name: &str, source: &Source) -> bool {
+        name != ROOT && self.inner.region_source_uses_root_lookup(name, source)
+    }
+
+    fn load_region_source(&self, name: &str, root_lookup: bool) -> Result<Source> {
+        if name == ROOT {
+            Err(missing())
+        } else {
+            self.inner.load_region_source(name, root_lookup)
+        }
+    }
+
+    fn load_region_source_bounded(
+        &self,
+        name: &str,
+        root_lookup: bool,
+        budget: &RenderBudget,
+    ) -> Result<Source> {
+        if name == ROOT {
+            Err(missing())
+        } else {
+            self.inner.load_region_source_bounded(name, root_lookup, budget)
+        }
+    }
+
+    fn marker_view_exists(&self, name: &str) -> bool {
+        name != ROOT && self.inner.marker_view_exists(name)
+    }
+
+    fn marker_anonymous_path_view(&self, tag: &str) -> Option<String> {
+        self.inner
+            .marker_anonymous_path_view(tag)
+            .filter(|name| name != ROOT)
     }
 
     fn find(&self, name: &str) -> Result<Option<Source>> {
@@ -236,7 +286,9 @@ impl<L: Loader> Loader for RootLoader<L> {
         // nothing of it is held while the compiler runs.
         let index = CURRENT.with(|current| current.borrow().len().checked_sub(1));
         match index {
-            Some(index) => self.shared.compile_root(index, &source.text, compile),
+            Some(index) => self
+                .shared
+                .compile_root(index, &source.text, file, config, compile),
             // A program for the root name asked for outside a render of this crate.
             None => compile().map(Arc::new),
         }

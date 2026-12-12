@@ -437,3 +437,68 @@ fn html_mode_survives_a_closure_in_extend() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn the_unchanged_root_program_does_not_refresh_a_db_entry() -> Result<(), Box<dyn Error>> {
+    let clock = Arc::new(StepClock::at(START));
+    let blade = StringBlade::builder(MemoryLoader::new())
+        .clock(Arc::clone(&clock) as Arc<dyn Clock>)
+        .db_options(DbOptions::default().with_default_field("body")?.with_cache(true))
+        .build()?;
+    let data = json!({});
+    let row = Row {
+        id: 1,
+        body: "same template",
+        updated_at: Some(START as i64 - 1),
+    };
+    assert_eq!(blade.render_db(&row, &data)?, "same template");
+    clock.advance(50);
+    assert_eq!(blade.render_db(&row, &data)?, "same template");
+    assert_eq!(blade.compiles(), 1);
+    blade.render_str("a different template", &data)?;
+
+    // The compile entry still dates from START. This row can recompile once even though
+    // its source is unchanged and the last render was more recent than updated_at.
+    let later_row = Row {
+        updated_at: Some(START as i64 + 40),
+        ..row
+    };
+    assert_eq!(blade.render_db(&later_row, &data)?, "same template");
+    assert_eq!(blade.compiles(), 3);
+    Ok(())
+}
+
+#[test]
+fn the_compiled_root_follows_changes_in_the_anonymous_view_lookup() -> Result<(), Box<dyn Error>> {
+    use oxblade::{extend::StructuralInstrumentation, loader::FilesystemLoader, region::Registration};
+
+    let root = tempfile::tempdir()?;
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    std::fs::create_dir(&first)?;
+    std::fs::create_dir(&second)?;
+    std::fs::write(second.join("panel.blade.html"), "second")?;
+    let loader = FilesystemLoader::new(root.path())
+        .anonymous_path(&first)
+        .anonymous_path(&second);
+    // Re-enter the loader rather than taking oxblade's separate unchanged-root shortcut.
+    let blade = StringBlade::builder(loader)
+        .extend(|builder| {
+            builder
+                .prepare_source(str::to_owned)
+                .structural_instrumentation(
+                    StructuralInstrumentation::new(Registration::new("test.anonymous", "1"))
+                        .markers("<!-- start -->", "<!-- end -->"),
+                )
+                .unwrap()
+        })?
+        .build()?;
+    let template = StringTemplate::new("<x-panel />").with_cache_key("panel");
+    assert_eq!(blade.render(&template, &json!({}))?, "second");
+    assert_eq!(blade.render(&template, &json!({}))?, "second");
+    assert_eq!(blade.compiles(), 1);
+    std::fs::write(first.join("panel.blade.html"), "first")?;
+    assert_eq!(blade.render(&template, &json!({}))?, "first");
+    assert_eq!(blade.compiles(), 2);
+    Ok(())
+}

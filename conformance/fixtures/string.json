@@ -417,6 +417,27 @@
         },
         "string.is-timestamp": {
             "out": "[true,false]"
+        },
+        "string.view.get-view-template": {
+            "out": "Hello",
+            "template": "Hello"
+        },
+        "string.view.with-errors": {
+            "out": "Invalid email"
+        },
+        "string.view.render-sections": {
+            "out": "{\"body\":\"Body \"}"
+        },
+        "string.view.null-template": {
+            "out": "",
+            "template": null,
+            "name": "StringViewTemplate"
+        },
+        "string.compiler.text-reuse-time": {
+            "error": {
+                "class": "TypeError",
+                "message": "Unsupported operand types: int + string"
+            }
         }
     }
 }

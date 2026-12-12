@@ -68,7 +68,7 @@ these print without escaping, and each needs the application's decision:
 | `{!! field !!}` | The field was declared with `render_with_markup`. On plain data it is a render error, except for null, which prints nothing. |
 | `{{ field }}`, `{{{ field }}}` | The field was declared with `render_with_markup`. |
 | `@lang(key)`, `@choice(key, count, replacements)` | Always. A translation is printed as markup, as Laravel's directives do, and a missing translation is the key itself. |
-| `@json(value)`, `@js(value)`, `{{ json(value) }}`, `{{ js(value) }}` | Always, as encoded text. The defaults encode `<` and `>` so the result is safe inside a script; a template that passes flags of its own replaces them. |
+| `@json(value)`, `@js(value)`, `{{ json(value) }}`, `{{ js(value) }}` | Always, as encoded text. The defaults encode `<` and `>` so the result is safe inside a script. Explicit JSON flags replace the defaults. The JavaScript encoder always adds Laravel’s required escaping flags. |
 | A request value | The application put markup the engine trusts into the request, with `Value::html`. |
 
 In PHP a raw echo prints any string. Here plain JSON data is never printed raw by an echo:
@@ -76,9 +76,9 @@ declare the field with `render_with_markup`, and sanitize the value first when i
 someone you do not trust. Never pass data a user wrote as the key of `@lang` or `@choice`, or
 in their replacements: write `{{ __(key) }}`, which escapes the result.
 
-An integer in the data above 9 223 372 036 854 775 807 is refused as `ErrorKind::InvalidData` on
-both engines: oxblade prints such a number through a float, which changes its last digits
-([bowerbird-si/oxblade#178](https://github.com/bowerbird-si/oxblade/issues/178)).
+StringBlade prints unsigned 64-bit integers exactly with oxblade 0.6.1. Numbers outside the
+signed and unsigned 64-bit integer ranges are refused when supplied as arbitrary-precision
+integers. RestrictedBlade keeps its policy's signed 64-bit integer range.
 
 ## Request facts
 
@@ -88,8 +88,8 @@ session, the validation errors, the user and the environment name. Without them 
 for lack of a session token, and the environment is `production`. A user in the request reaches
 `@auth`, `@guest` and `auth_user` inside them; there is no `auth()` function.
 
-The request is not measured against the data size limit, and nothing else bounds it. Pass only
-what the template may see, and keep it small.
+The JSON byte limit applies only to view data. Oxblade meters operations on request facts
+during evaluation. Pass only the request values the template may see.
 
 ## Limits
 

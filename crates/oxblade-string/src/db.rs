@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::{error::Error, template::md5_hex};
+use crate::error::Error;
 
 /// A model row with a Blade template in one of its fields.
 ///
@@ -104,7 +104,9 @@ impl DbOptions {
     ///
     /// On: a compiled template is reused while its content is the same and the row's
     /// `updated_at` is older than the entry, which a successful render dates as of that
-    /// render. Off: the template is compiled again on every render. In PHP the setting
+    /// render, except when the underlying engine serves an unchanged program without
+    /// consulting this cache. See [the cache refresh rule](https://oss.bowerbird.si/oxblade-string/caching/#model-fields).
+    /// Off: the template is compiled again on every render. In PHP the setting
     /// changes only what `isExpired()` reports: `DbView` rewrites its compiled file on
     /// every render either way, so the output is the same.
     #[must_use]
@@ -148,16 +150,23 @@ impl DbOptions {
 /// ```
 #[must_use]
 pub fn db_cache_key(table: &str, field: &str, id: &str) -> String {
-    // PHP 8's strtolower is ASCII-only: other letters keep their case.
-    let path: String = format!("db_{table}_{field}_{id}")
-        .chars()
-        .map(|character| match character {
-            'A'..='Z' => character.to_ascii_lowercase(),
-            '-' | '.' => '_',
-            _ => character,
-        })
-        .collect();
-    md5_hex(&path)
+    use md5::{Digest as _, Md5};
+
+    let mut hash = Md5::new();
+    for part in ["db_", table, "_", field, "_", id] {
+        // PHP lowercases ASCII only. Hash in chunks without allocating the joined path.
+        let mut buffer = [0; 256];
+        for chunk in part.as_bytes().chunks(buffer.len()) {
+            for (output, byte) in buffer.iter_mut().zip(chunk.iter().copied()) {
+                *output = match byte {
+                    b'-' | b'.' => b'_',
+                    byte => byte.to_ascii_lowercase(),
+                };
+            }
+            hash.update(&buffer[..chunk.len()]);
+        }
+    }
+    crate::template::digest_hex(&hash.finalize())
 }
 
 #[cfg(test)]
@@ -194,7 +203,7 @@ mod tests {
         // A composite key is joined with underscores, as PHP joins it.
         assert_eq!(
             db_cache_key("templates", "content", "4_5"),
-            db_cache_key("templates", "content", &["4", "5"].join("_"))
+            "277cc15d1df4454405787812907a1dac"
         );
     }
 

@@ -299,6 +299,14 @@
                 "class": "ErrorException",
                 "message": "file_put_contents(<tmp>/no-db-storage/app/db-blade-compiler/views/0a8253d4700790865205ec0136d4fdf9): Failed to open stream: No such file or directory"
             }
+        },
+        "db.cache.key-non-ascii": {
+            "out": "keyed",
+            "key": "c302f0ffbc815ef7882531b79c73f9f2"
+        },
+        "db.cache.key-composite": {
+            "out": "keyed",
+            "key": "277cc15d1df4454405787812907a1dac"
         }
     }
 }

@@ -672,11 +672,41 @@ fn what_prints_without_escaping() -> Result<(), Box<dyn Error>> {
         "<i>m</i>|<i>m</i>|<i>m</i>"
     );
     assert_eq!(blade.render_str("{{{ s }}}", &data)?, "&lt;b&gt;x&lt;/b&gt;");
-    // An integer above the signed 64-bit range would print through a float: it is refused.
-    let error = blade
-        .render_str("{{ n }}", &json!({ "n": u64::MAX }))
-        .unwrap_err();
-    assert!(matches!(error.kind, ErrorKind::InvalidData(_)));
+    // Explicit JSON flags can leave a tag untouched. Js::from always adds Laravel's flags.
+    assert_eq!(
+        blade.render_str("@json(s, ['unescaped_slashes'])", &data)?,
+        r#""<b>x</b>""#
+    );
+    assert_eq!(
+        blade.render_str("{{ json(s, ['unescaped_slashes']) }}", &data)?,
+        r#""<b>x</b>""#
+    );
+    assert_eq!(
+        blade.render_str("@js(s, ['unescaped_slashes'])", &data)?,
+        r"'\u003Cb\u003Ex\u003C/b\u003E'"
+    );
+    assert_eq!(
+        blade.render_str("{{ js(s, ['unescaped_slashes']) }}", &data)?,
+        r"'\u003Cb\u003Ex\u003C/b\u003E'"
+    );
+
+    let request = RequestContext::default().with_session(
+        [
+            ("trusted".to_owned(), Value::html("<i>trusted</i>")),
+            ("plain".to_owned(), Value::string("<i>plain</i>")),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let template = StringTemplate::new("{{ session('trusted') }}|{{ session('plain') }}");
+    assert_eq!(
+        blade.render_with_request(&template, &data, &request)?,
+        "<i>trusted</i>|&lt;i&gt;plain&lt;/i&gt;"
+    );
+
+    for n in [u64::MAX, 9_223_372_036_854_775_808] {
+        assert_eq!(blade.render_str("{{ n }}", &json!({ "n": n }))?, n.to_string());
+    }
     Ok(())
 }
 
@@ -798,5 +828,57 @@ fn php_variable_syntax_is_a_compile_error() -> Result<(), Box<dyn Error>> {
         error.to_string().contains("undefined variable or constant"),
         "{error}"
     );
+    Ok(())
+}
+
+#[test]
+fn competing_compile_allows_a_nested_render_on_the_other_engine() -> Result<(), Box<dyn Error>> {
+    use oxblade::region::Registration;
+    use std::sync::{Mutex, mpsc};
+
+    let (a_entered, a_ready) = mpsc::channel();
+    let (b_entered, b_ready) = mpsc::channel();
+    let b_ready = Mutex::new(b_ready);
+    let b = Arc::new(blade()?);
+    let nested = Arc::clone(&b);
+    let a = StringBlade::builder(MemoryLoader::new())
+        .extend(|builder| {
+            builder.echo_source(Registration::new("test.concurrent", "1"), move |_| {
+                a_entered.send(()).expect("the second thread is waiting");
+                b_ready
+                    .lock()
+                    .expect("lock")
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("second thread started");
+                let html = nested
+                    .render_str("nested {{ m }}", &json!({ "m": 2 }))
+                    .map_err(|error| {
+                        oxblade::error::Error::new(oxblade::error::ErrorKind::Render, error.to_string(), None)
+                    })?;
+                Ok(Some(format!("'{html}'")))
+            })
+        })?
+        .build()?;
+    let (results, finished) = mpsc::channel();
+    let a_results = results.clone();
+    let first = std::thread::spawn(move || {
+        let _ = a_results.send(("a", a.render_str("{{ n }}", &json!({ "n": 1 }))));
+    });
+    let second = std::thread::spawn(move || {
+        a_ready
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first compile entered");
+        b_entered.send(()).expect("first compile is waiting");
+        let _ = results.send(("b", b.render_str("other {{ m }}", &json!({ "m": 3 }))));
+    });
+    let mut actual = std::collections::BTreeMap::new();
+    for _ in 0..2 {
+        let (engine, html) = finished.recv_timeout(Duration::from_secs(5))?;
+        actual.insert(engine, html?);
+    }
+    first.join().expect("first render thread completed");
+    second.join().expect("second render thread completed");
+    assert_eq!(actual["a"], "nested 2");
+    assert_eq!(actual["b"], "other 3");
     Ok(())
 }

@@ -30,12 +30,12 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 157
+count = 165
 source = "self"
 
 [parity]
 level = "full"
-verified = 2026-12-06
+verified = 2026-12-12
 
 # ---------------------------------------------------------------- wpb/string-blade-compiler: the package
 
@@ -165,7 +165,7 @@ tests = ["conformance/cases/string.json#string.view.magic-call"]
 
 [[ability]]
 id = "string.view.to-string"
-upstream = "wpb/string-blade-compiler: (string) $view renders the template"
+upstream = "wpb/string-blade-compiler: (string) $view output compared with StringBlade::render"
 status = "covered"
 tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.view.to-string"]
 
@@ -189,7 +189,7 @@ tests = [
 
 [[ability]]
 id = "string.finder-namespaces"
-upstream = "wpb/string-blade-compiler: the rebuilt finder keeps the application's namespace hints"
+upstream = "wpb/string-blade-compiler: render a namespaced include after the application's finder is configured"
 status = "covered"
 tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.finder-namespaces-after-registration"]
 
@@ -201,11 +201,10 @@ tests = ["crates/oxblade-string/tests/engine.rs::registrations_reach_the_templat
 
 [[ability]]
 id = "string.custom-conditions"
-upstream = "wpb/string-blade-compiler: StringBlade::if() on the string compiler"
+upstream = "wpb/string-blade-compiler: render a condition registered on both PHP compilers"
 status = "covered"
 tests = [
   "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
-  "crates/oxblade-string/tests/engine.rs::registrations_reach_the_template",
   "conformance/cases/string.json#string.custom-conditions-both",
 ]
 
@@ -423,7 +422,7 @@ tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", 
 id = "blade.includes"
 upstream = "wpb/string-blade-compiler: every include form and @each"
 status = "covered"
-tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.includes-include", "conformance/cases/blade.json#blade.includes-each"]
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.includes-include", "conformance/cases/blade.json#blade.includes-isolated", "conformance/cases/blade.json#blade.includes-each"]
 
 [[ability]]
 id = "blade.php-blocks"
@@ -474,7 +473,7 @@ tests = ["conformance/cases/blade.json#blade.debug-inactive"]
 id = "blade.errors"
 upstream = "wpb/string-blade-compiler: a missing variable, view or function; malformed syntax"
 status = "covered"
-tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "crates/oxblade-string/tests/engine.rs::errors_carry_their_kind_location_and_template", "conformance/cases/blade.json#blade.errors-missing-variable", "conformance/cases/blade.json#blade.errors-missing-view"]
+tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "crates/oxblade-string/tests/engine.rs::errors_carry_their_kind_location_and_template", "conformance/cases/blade.json#blade.errors-missing-variable", "conformance/cases/blade.json#blade.errors-missing-view", "conformance/cases/blade.json#blade.errors-missing-function", "conformance/cases/blade.json#blade.errors-unterminated-if"]
 
 [[ability]]
 id = "blade.unbalanced-echo"
@@ -546,6 +545,8 @@ tests = [
   "conformance/cases/db.json#db.cache.key-ordinary",
   "conformance/cases/db.json#db.cache.key-other-field",
   "conformance/cases/db.json#db.cache.key-missing-id",
+  "conformance/cases/db.json#db.cache.key-non-ascii",
+  "conformance/cases/db.json#db.cache.key-composite",
 ]
 
 [[ability]]
@@ -573,7 +574,7 @@ tests = ["crates/oxblade-string/tests/engine.rs::registrations_reach_a_model_fie
 id = "db.compiler.compile"
 upstream = "flynsarmy/db-blade-compiler: compile($model) writes the compiled file"
 status = "diverged"
-reason = "Nothing is written to disk."
+reason = "The pair compares rendered output only. Rust uses the in-memory rendering API."
 tests = ["conformance/cases/db.json#db.compiler.compile-direct"]
 
 [[ability]]
@@ -676,26 +677,28 @@ tests = ["conformance/cases/db.json#db.storage-directory-missing"]
 id = "string.view.get-view-template"
 upstream = "wpb/string-blade-compiler: StringView::getViewTemplate()"
 status = "covered"
-tests = ["crates/oxblade-string/src/template.rs::keys_match_php"]
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.view.get-view-template"]
 
 [[ability]]
 id = "string.view.null-template"
 upstream = "wpb/string-blade-compiler: view(['template' => null]) renders, with a name of its own"
 status = "diverged"
 reason = 'A template here is a string. `StringTemplate::new("")` is the empty template; there is no null source.'
-tests = ["conformance/cases/string.json#string.composers-null-template"]
+tests = ["crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port", "conformance/cases/string.json#string.view.null-template"]
 
 [[ability]]
 id = "string.view.with-errors"
 upstream = "wpb/string-blade-compiler: the view object's withErrors(), inherited from Laravel's View"
 status = "diverged"
 reason = "There is no view object. Pass the validation errors in the request with `render_with_request`, where `@error` reads them."
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.view.with-errors"]
 
 [[ability]]
 id = "string.view.render-sections"
 upstream = "wpb/string-blade-compiler: the view object's renderSections(), inherited from Laravel's View"
 status = "diverged"
 reason = "There is no view object and sections are not returned. A template extends a layout with `@extends` and `@yield`, and the render returns the whole page."
+tests = ["crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port", "conformance/cases/string.json#string.view.render-sections"]
 
 [[ability]]
 id = "string.composers-name"
@@ -732,8 +735,8 @@ reason = "There is one data argument. Merge the data before the call."
 id = "string.data.large-integer"
 upstream = "wpb/string-blade-compiler, flynsarmy/db-blade-compiler: an integer in the data above the signed 64-bit range is printed, as a float in scientific notation"
 status = "diverged"
-reason = "Such an integer is `ErrorKind::InvalidData` on both engines: oxblade would print it through a float and change its last digits (bowerbird-si/oxblade#178)."
-tests = ["crates/oxblade-string/src/data.rs::integers_above_the_signed_range_are_refused"]
+reason = "StringBlade renders unsigned 64-bit values as exact integers with oxblade 0.6.1 (bowerbird-si/oxblade#178). RestrictedBlade retains the signed range of its policy."
+tests = ["crates/oxblade-string/src/data.rs::unsigned_integers_are_admitted", "crates/oxblade-string/tests/engine.rs::what_prints_without_escaping"]
 
 [[ability]]
 id = "blade.conditions-boolean"
@@ -741,3 +744,32 @@ upstream = "Laravel Blade: @if, @else and @unless decide by PHP's truthiness on 
 status = "diverged"
 reason = "A condition is a boolean. `@if($items)` and `@if($name)` are render errors here: write `items.len() > 0`, or for a string `name != '' && name != '0'`. `@isset` and `@empty` keep PHP's meaning."
 tests = ["crates/oxblade-string/tests/engine.rs::conditions_are_booleans"]
+
+
+[[ability]]
+id = "string.finder-namespaces-boot-order"
+upstream = "wpb/string-blade-compiler: namespace hints when the view factory is resolved early or recreated"
+status = "diverged"
+reason = "PHP loses the namespace or the string engine in these boot orders. Rust uses the caller's loader directly."
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.finder-namespaces-resolved-factory", "conformance/cases/string.json#string.finder-namespaces-recreated-factory"]
+
+[[ability]]
+id = "string.custom-conditions-string-only"
+upstream = "wpb/string-blade-compiler: condition registered only on the string compiler"
+status = "diverged"
+reason = "PHP resolves the condition on its file compiler. Rust registers it once on the rendering engine."
+tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.custom-conditions-string-only"]
+
+[[ability]]
+id = "string.config.cache-timeout-null"
+upstream = "wpb/string-blade-compiler: explicitly null configured reuse time"
+status = "diverged"
+reason = "PHP converts null to zero. The Rust provider defaults to 300 seconds unless configured with an explicit zero."
+tests = ["crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port", "conformance/cases/string.json#string.config.cache-timeout-null"]
+
+[[ability]]
+id = "string.config.cache-timeout-text"
+upstream = "wpb/string-blade-compiler: nonnumeric reuse time while a compiled file exists"
+status = "diverged"
+reason = "PHP raises TypeError when checking expiry. The Rust provider falls back to its default for unreadable environment values."
+tests = ["crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port", "conformance/cases/string.json#string.compiler.text-reuse-time"]

@@ -154,24 +154,45 @@ impl CacheOptions {
 /// is rendered: the cache would otherwise hold every byte of them.
 pub(crate) const MAX_KEY_BYTES: usize = 1024;
 
-/// The SHA-256 of a template's content: what a key is reused for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Digest([u8; 32]);
+/// The inputs a compiled program and its diagnostics depend on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Identity {
+    content: [u8; 32],
+    file: oxblade::span::FileId,
+    config: oxblade::loader::CompileConfig,
+}
 
-impl Digest {
-    /// The content of a render: the template as it was given, and as the engine prepared
-    /// it for the compiler. A compiled program is reused only when both are the same.
-    pub(crate) fn of_parts(source: &str, prepared: &str) -> Self {
+impl Identity {
+    pub(crate) fn new(
+        source: &str,
+        prepared: &str,
+        file: oxblade::span::FileId,
+        config: &oxblade::loader::CompileConfig,
+    ) -> Self {
         let mut hasher = Sha256::new();
         hasher.update((source.len() as u64).to_le_bytes());
         hasher.update(source.as_bytes());
         hasher.update(prepared.as_bytes());
-        Self(hasher.finalize().into())
+        Self {
+            content: hasher.finalize().into(),
+            file,
+            config: config.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    fn of_parts(source: &str, prepared: &str) -> Self {
+        Self::new(
+            source,
+            prepared,
+            oxblade::span::FileId(0),
+            &oxblade::loader::CompileConfig::default(),
+        )
     }
 }
 
 struct Entry {
-    digest: Digest,
+    identity: Identity,
     /// The template source and the key it is stored under.
     bytes: usize,
     program: Arc<Program>,
@@ -286,13 +307,13 @@ impl Cache {
 
     /// Looks a key up, marks its entry as recently used, and reports what it holds. A
     /// matching entry comes with its program.
-    pub(crate) fn find(&self, key: &str, digest: Digest) -> Found {
+    pub(crate) fn find(&self, key: &str, identity: &Identity) -> Found {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(index) = state.entries.iter().position(|(name, _)| name == key) else {
             return Found::Missing;
         };
         let (name, entry) = state.entries.remove(index);
-        let found = if entry.digest == digest {
+        let found = if &entry.identity == identity {
             Found::Same(Reused {
                 compiled_at: entry.compiled_at,
                 generation: entry.generation,
@@ -310,7 +331,7 @@ impl Cache {
     pub(crate) fn insert(
         &self,
         key: &str,
-        digest: Digest,
+        identity: Identity,
         source_len: usize,
         program: Arc<Program>,
         now: u64,
@@ -326,7 +347,7 @@ impl Cache {
         state.entries.push((
             key.to_owned(),
             Entry {
-                digest,
+                identity,
                 bytes,
                 program,
                 compiled_at: now,
@@ -513,57 +534,60 @@ mod tests {
                 .unwrap(),
         );
         for (key, text) in [("a", "A"), ("b", "B"), ("c", "C")] {
-            cache.insert(key, Digest::of_parts(text, text), 1, program(), 0);
+            cache.insert(key, Identity::of_parts(text, text), 1, program(), 0);
         }
         assert_eq!(cache.len(), 2);
         // "a" was the least recently used.
-        assert_eq!(cache.find("a", Digest::of_parts("A", "A")), Found::Missing);
-        assert_eq!(same(cache.find("b", Digest::of_parts("B", "B"))), 0);
-        cache.insert("d", Digest::of_parts("D", "D"), 1, program(), 0);
+        assert_eq!(cache.find("a", &Identity::of_parts("A", "A")), Found::Missing);
+        assert_eq!(same(cache.find("b", &Identity::of_parts("B", "B"))), 0);
+        cache.insert("d", Identity::of_parts("D", "D"), 1, program(), 0);
         // "b" was just used, so "c" goes.
-        assert_eq!(cache.find("c", Digest::of_parts("C", "C")), Found::Missing);
-        assert_eq!(same(cache.find("b", Digest::of_parts("B", "B"))), 0);
+        assert_eq!(cache.find("c", &Identity::of_parts("C", "C")), Found::Missing);
+        assert_eq!(same(cache.find("b", &Identity::of_parts("B", "B"))), 0);
 
         let small = Cache::for_tests(CacheOptions::default().with_max_bytes(10).unwrap());
         assert_eq!(
-            small.insert("big", Digest::of_parts("big", "big"), 11, program(), 0),
+            small.insert("big", Identity::of_parts("big", "big"), 11, program(), 0),
             None
         );
         assert_eq!(small.len(), 0);
         // The key's bytes count: a key as long as the limit leaves no room for a template.
         let long_key = "k".repeat(10);
         assert_eq!(
-            small.insert(&long_key, Digest::of_parts("x", "x"), 1, program(), 0),
+            small.insert(&long_key, Identity::of_parts("x", "x"), 1, program(), 0),
             None
         );
-        small.insert("one", Digest::of_parts("one", "one"), 6, program(), 0);
-        small.insert("two", Digest::of_parts("two", "two"), 6, program(), 0);
-        assert_eq!(small.find("one", Digest::of_parts("one", "one")), Found::Missing);
-        assert_eq!(same(small.find("two", Digest::of_parts("two", "two"))), 0);
+        small.insert("one", Identity::of_parts("one", "one"), 6, program(), 0);
+        small.insert("two", Identity::of_parts("two", "two"), 6, program(), 0);
+        assert_eq!(
+            small.find("one", &Identity::of_parts("one", "one")),
+            Found::Missing
+        );
+        assert_eq!(same(small.find("two", &Identity::of_parts("two", "two"))), 0);
     }
 
     #[test]
     fn a_new_entry_replaces_the_key_and_only_its_generation_is_touched() {
         let cache = Cache::for_tests(CacheOptions::default());
         let first = cache
-            .insert("k", Digest::of_parts("old", "old"), 3, program(), 10)
+            .insert("k", Identity::of_parts("old", "old"), 3, program(), 10)
             .unwrap();
-        assert_eq!(cache.find("k", Digest::of_parts("new", "new")), Found::Other);
+        assert_eq!(cache.find("k", &Identity::of_parts("new", "new")), Found::Other);
         let second = cache
-            .insert("k", Digest::of_parts("new", "new"), 3, program(), 20)
+            .insert("k", Identity::of_parts("new", "new"), 3, program(), 20)
             .unwrap();
         assert_ne!(first, second);
         assert_eq!(cache.len(), 1);
-        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 20);
+        assert_eq!(same(cache.find("k", &Identity::of_parts("new", "new"))), 20);
         // A render that started before the replacement finishes afterwards: it refreshes
         // the entry it rendered, which is gone, and leaves the new entry's time alone.
         cache.touch(first, 100);
-        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 20);
+        assert_eq!(same(cache.find("k", &Identity::of_parts("new", "new"))), 20);
         cache.touch(second, 100);
-        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 100);
+        assert_eq!(same(cache.find("k", &Identity::of_parts("new", "new"))), 100);
         // An entry that was never stored, because it would not fit, has nothing to refresh.
         cache.touch(999, 500);
-        assert_eq!(same(cache.find("k", Digest::of_parts("new", "new"))), 100);
+        assert_eq!(same(cache.find("k", &Identity::of_parts("new", "new"))), 100);
     }
 
     #[test]
@@ -572,22 +596,22 @@ mod tests {
         // replaced it before the first used the program. The program the first render holds
         // is the one its checks saw.
         let cache = Cache::for_tests(CacheOptions::default());
-        cache.insert("k", Digest::of_parts("A", "A"), 1, program(), 0);
-        let Found::Same(reused) = cache.find("k", Digest::of_parts("A", "A")) else {
+        cache.insert("k", Identity::of_parts("A", "A"), 1, program(), 0);
+        let Found::Same(reused) = cache.find("k", &Identity::of_parts("A", "A")) else {
             panic!("the key holds the content");
         };
         let held = Arc::clone(&reused.program);
-        cache.insert("k", Digest::of_parts("B", "B"), 1, program(), 0);
+        cache.insert("k", Identity::of_parts("B", "B"), 1, program(), 0);
         assert!(Arc::ptr_eq(&held, &reused.program));
-        assert_eq!(cache.find("k", Digest::of_parts("A", "A")), Found::Other);
-        assert_eq!(same(cache.find("k", Digest::of_parts("B", "B"))), 0);
+        assert_eq!(cache.find("k", &Identity::of_parts("A", "A")), Found::Other);
+        assert_eq!(same(cache.find("k", &Identity::of_parts("B", "B"))), 0);
     }
 
     /// The same content prepared differently is other content, and so is the reverse.
     #[test]
     fn the_digest_covers_the_template_and_what_the_engine_prepared() {
-        assert_ne!(Digest::of_parts("a", "b"), Digest::of_parts("ab", ""));
-        assert_ne!(Digest::of_parts("a", "a"), Digest::of_parts("b", "a"));
+        assert_ne!(Identity::of_parts("a", "b"), Identity::of_parts("ab", ""));
+        assert_ne!(Identity::of_parts("a", "a"), Identity::of_parts("b", "a"));
     }
 }
 
@@ -753,12 +777,12 @@ mod clock_tests {
     fn a_touch_never_moves_an_entry_backwards() {
         let cache = Cache::for_tests(CacheOptions::default());
         let generation = cache
-            .insert("k", Digest::of_parts("a", "a"), 1, test_support::program(), 10)
+            .insert("k", Identity::of_parts("a", "a"), 1, test_support::program(), 10)
             .unwrap();
         cache.touch(generation, 30);
         // A render that started earlier finishes later.
         cache.touch(generation, 20);
-        let found = cache.find("k", Digest::of_parts("a", "a"));
+        let found = cache.find("k", &Identity::of_parts("a", "a"));
         let Found::Same(reused) = found else {
             panic!("the key holds the content");
         };

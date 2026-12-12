@@ -77,6 +77,10 @@ Rendering the same unchanged template again and again is therefore the cheap cas
   PHP rewrites its compiled file on every render. A row without `updated_at` is never expired.
 - Off, the default: the template is compiled again on every render.
 
+When the [unchanged-root shortcut](#oxblades-own-program) supplies the program, the
+database entry keeps its previous timestamp. A later render can compile once more if the
+database row was updated in the meantime. Rendered bytes are the same.
+
 In PHP the setting changes only what `isExpired()` reports. `DbView` rewrites its compiled file
 on every render either way, so PHP's output is the same with the switch on or off.
 

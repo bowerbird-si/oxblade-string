@@ -34,7 +34,14 @@ fn check(blade: &StringBlade<MemoryLoader>, source: &str, data: &Value, expected
     let shown = source.chars().take(48).collect::<String>();
     match (expected, result.as_ref()) {
         (Expect::Output, Ok(_)) => {}
-        (Expect::OutputOrLimit, Ok(_) | Err(Error { kind: ErrorKind::Limit(_), .. })) => {}
+        (
+            Expect::OutputOrLimit,
+            Ok(_)
+            | Err(Error {
+                kind: ErrorKind::Limit(_),
+                ..
+            }),
+        ) => {}
         (Expect::Limit(kinds), Err(error)) => assert!(
             kinds.iter().any(|kind| error.kind == ErrorKind::Limit(*kind)),
             "{shown:?}: {error}"
@@ -183,6 +190,15 @@ fuzz_target!(|bytes: &[u8]| {
         "ok",
         &json!({ "deep": deep, "pad": "p".repeat(400 * 1024) }),
         Expect::Limit(&[LimitKind::DataDepth, LimitKind::DataBytes]),
+    );
+
+    // A wide, shallow array that fits: the crate's data-walk test also verifies the
+    // auxiliary frame count independently of this width.
+    check(
+        &blade,
+        "ok",
+        &json!({ "wide": vec![Value::Null; amount(7) * 80] }),
+        Expect::Output,
     );
 
     // Data that is not an object.

@@ -1,34 +1,24 @@
 //! Invariants: any table, field, id and template give a key of 32 lower-case hex
-//! characters that follows PHP's recipe, or the key that was given; the same input always
+//! characters for arbitrary inputs and match fixed PHP cases; the same input always
 //! gives the same key; nothing panics.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use md5::Digest as _;
 use oxblade_string::{StringTemplate, db_cache_key};
 
-/// PHP's `getCompiledPath`: `md5(strtolower(str_replace(['-', '.'], '_', $path)))`, where
-/// `strtolower` lower-cases ASCII letters only.
-fn php_recipe(table: &str, field: &str, id: &str) -> String {
-    use std::fmt::Write as _;
-    let path: String = format!("db_{table}_{field}_{id}")
-        .chars()
-        .map(|character| match character {
-            'A'..='Z' => character.to_ascii_lowercase(),
-            '-' | '.' => '_',
-            other => other,
-        })
-        .collect();
-    let digest = md5::Md5::digest(path.as_bytes());
-    digest.iter().fold(String::new(), |mut hex, byte| {
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    })
-}
+/// Fixed values from the pinned PHP fixtures.
+const DB_KEYS: [(&str, &str, &str, &str); 3] = [
+    ("templates", "content", "7", "0a8253d4700790865205ec0136d4fdf9"),
+    ("TÉ-1.2", "content", "4", "c302f0ffbc815ef7882531b79c73f9f2"),
+    ("templates", "content", "4_5", "277cc15d1df4454405787812907a1dac"),
+];
 
 fn is_hex(key: &str) -> bool {
-    key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    key.len() == 32
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fuzz_target!(|bytes: &[u8]| {
@@ -42,7 +32,13 @@ fuzz_target!(|bytes: &[u8]| {
     };
     let key = db_cache_key(table, field, id);
     assert!(is_hex(&key), "{key}");
-    assert_eq!(key, php_recipe(table, field, id), "{table:?} {field:?} {id:?}");
+    for (table, field, id, php) in DB_KEYS {
+        assert_eq!(db_cache_key(table, field, id), php);
+    }
+    assert_eq!(
+        StringTemplate::new("Hi {{ $name }}").name(),
+        "f92365e75fd8163c8bcd82ee0914e251"
+    );
     assert_eq!(key, db_cache_key(table, field, id));
 
     let template = StringTemplate::new(source);

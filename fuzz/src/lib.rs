@@ -6,10 +6,6 @@ use serde_json::{Value, json};
 /// A value the data holds that no template is given as markup.
 pub const CANARY: &str = "<b>oxblade-string-canary</b>";
 
-/// The spellings through which a trusted template prints a data value as markup: the raw
-/// echo, the translation directives, and the JSON and JavaScript encoders.
-const SINKS: [&str; 5] = ["{!!", "@lang", "@choice", "@json", "@js"];
-
 /// The input: a template, a newline, and the data as JSON. Data that is not JSON is `{}`.
 pub fn split(bytes: &[u8]) -> Option<(&str, Value)> {
     let input = std::str::from_utf8(bytes).ok()?;
@@ -33,9 +29,4 @@ pub fn with_canary(data: &Value) -> Value {
 /// Whether the canary reached the output, for a template that does not contain it itself.
 pub fn leaked(source: &str, html: &str) -> bool {
     !source.contains(CANARY) && html.contains(CANARY)
-}
-
-/// Whether the template spells a sink that prints a data value as markup.
-pub fn spells_a_sink(source: &str) -> bool {
-    SINKS.iter().any(|sink| source.contains(sink))
 }

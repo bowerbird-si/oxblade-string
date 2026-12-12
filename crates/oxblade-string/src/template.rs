@@ -51,7 +51,9 @@ impl StringTemplate {
 
     /// Sets how long a compiled template may be reused. PHP: `secondsTemplateCacheExpires`.
     ///
-    /// Zero means the template is compiled on every render. Without a value, the engine's
+    /// Zero means the template is compiled every time the engine asks the loader.
+    /// See [oxblade's unchanged-program shortcut](https://oss.bowerbird.si/oxblade-string/caching/#oxblades-own-program).
+    /// Without a value, the engine's
     /// default applies ([`crate::CacheOptions::default_expires`]). PHP takes whole seconds
     /// and here the comparison is in whole seconds too.
     #[must_use]
@@ -131,9 +133,12 @@ fn is_empty_template(source: &str) -> bool {
 /// MD5 only reproduces PHP's key strings. It is not used for anything that needs a
 /// secure hash.
 pub(crate) fn md5_hex(text: &str) -> String {
-    let digest = Md5::digest(text.as_bytes());
+    digest_hex(&Md5::digest(text.as_bytes()))
+}
+
+pub(crate) fn digest_hex(digest: &[u8]) -> String {
     let mut hex = String::with_capacity(32);
-    for byte in digest.iter() {
+    for byte in digest {
         use std::fmt::Write as _;
         let _ = write!(hex, "{byte:02x}");
     }

@@ -21,7 +21,7 @@ use crate::{
     cache::{Cache, CacheOptions, Clock, Found, SystemClock, db_expired, string_expired},
     data::{self, Markup},
     db::{DbOptions, DbTemplate, db_cache_key},
-    error::{Error, ErrorKind, LimitKind, TemplateLabel},
+    error::{Error, LimitKind, TemplateLabel},
     limits::Limits,
     loader::{Current, ROOT, RootLoader},
     template::StringTemplate,
@@ -186,9 +186,9 @@ impl<L: Loader> StringBlade<L> {
     /// Renders a template with the request's facts: session, errors, user, environment.
     ///
     /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `@auth`) find it
-    /// themselves. Here the caller passes what the template may see. The request is not
-    /// measured against the data size limit, and nothing else bounds it: pass only what the
-    /// template needs, and keep it small.
+    /// themselves. Here the caller passes what the template may see. The JSON byte limit
+    /// applies only to view data. Oxblade accounts for operations on request facts within its
+    /// evaluation budgets.
     pub fn render_with_request<'a>(
         &self,
         template: &StringTemplate,
@@ -224,10 +224,7 @@ impl<L: Loader> StringBlade<L> {
         let key = db_cache_key(&model.table(), field, &model.id());
         let label = TemplateLabel::new(&format!("db:{key}"), None);
         let Some(source) = model.field(field) else {
-            return Err(Error::new(ErrorKind::MissingField {
-                field: field.to_owned(),
-            })
-            .with_label(label));
+            return Err(Error::missing_field(field).with_label(label));
         };
         // Checked on the borrowed field, before anything copies it.
         if source.len() > self.limits.template_bytes() {

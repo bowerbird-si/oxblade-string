@@ -447,22 +447,24 @@
     "php": "{{ $missing }}",
     "rust": "{{ missing }}",
     "data": {},
-    "expect_error": true
+    "expect_error": true,
+    "rust_error_kind": "render"
   },
   {
     "id": "blade.errors-missing-function",
     "php": "{{ oracle_does_not_exist() }}",
-    "rust": null,
+    "rust": "{{ oracle_does_not_exist() }}",
     "data": {},
-    "port": "untested",
-    "expect_error": true
+    "expect_error": true,
+    "rust_error_kind": "render"
   },
   {
     "id": "blade.errors-missing-view",
     "php": "@include('nope')",
     "rust": "@include('nope')",
     "data": {},
-    "expect_error": true
+    "expect_error": true,
+    "rust_error_kind": "load"
   },
   {
     "id": "blade.errors-unbalanced-echo",
@@ -470,14 +472,16 @@
     "rust": "{{ $name }",
     "data": {
       "name": "Ada"
-    }
+    },
+    "rust_error_kind": "compile"
   },
   {
     "id": "blade.errors-unterminated-if",
     "php": "@if(true) unclosed",
     "rust": "@if(true) unclosed",
     "data": {},
-    "expect_error": true
+    "expect_error": true,
+    "rust_error_kind": "compile"
   },
   {
     "id": "blade.expressions",
@@ -486,6 +490,21 @@
     "data": {
       "a": 2,
       "b": 3
+    }
+  },
+  {
+    "id": "blade.includes-isolated",
+    "php": "@includeIsolated('row', ['label' => 'child'])",
+    "rust": "@includeIsolated('row', {label: 'child'})",
+    "data": {
+      "label": "parent",
+      "outer": "parent only"
+    },
+    "views": {
+      "row": "[{{ $label }}|{{ $outer ?? 'isolated' }}]"
+    },
+    "rust_views": {
+      "row": "[{{ label }}|{{ outer ?? 'isolated' }}]"
     }
   }
 ]

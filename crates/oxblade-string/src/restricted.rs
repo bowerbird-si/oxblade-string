@@ -99,9 +99,7 @@ impl RestrictedBlade {
     /// Renders one field of a model.
     pub fn render_db_field(&self, model: &dyn DbTemplate, field: &str, data: &Json) -> Result<String, Error> {
         let Some(source) = model.field(field) else {
-            return Err(Error::new(crate::error::ErrorKind::MissingField {
-                field: field.to_owned(),
-            }));
+            return Err(Error::missing_field(field));
         };
         self.render_source(&source, data)
     }
@@ -246,6 +244,39 @@ mod tests {
     }
 
     #[test]
+    fn conditions_literal_blocks_boolean_directives_and_options() {
+        let blade = RestrictedBlade::new();
+        let data = json!({ "yes": true, "no": false, "value": "&lt;" });
+        let cases = [
+            (
+                "@@if @verbatim{{ untouched }}@endverbatim {{-- discarded --}}{{ value }}",
+                "@if {{ untouched }} &amp;lt;",
+            ),
+            (
+                "@if(no) wrong @elseif(yes) correct @else wrong @endif @unless(no) unless @endunless",
+                " correct   unless ",
+            ),
+            (
+                "@checked(yes)|@selected(yes)|@disabled(yes)|@readonly(yes)|@required(yes)|@bool(no)",
+                "checked|selected|disabled|readonly|required|false",
+            ),
+            (
+                "@checked(no)|@selected(no)|@disabled(no)|@readonly(no)|@required(no)|@bool(yes)",
+                "|||||true",
+            ),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(blade.render_str(source, &data).unwrap(), expected, "{source}");
+        }
+
+        let template = StringTemplate::new("{{ value }}")
+            .with_cache_key("x".repeat(2048))
+            .with_ref_key("unused")
+            .with_expires_after(std::time::Duration::ZERO);
+        assert_eq!(blade.render(&template, &data).unwrap(), "&amp;lt;");
+    }
+
+    #[test]
     fn a_model_field_renders_under_the_policy() {
         use std::borrow::Cow;
         struct Page {
@@ -274,6 +305,14 @@ mod tests {
                 .render_db_field(&page, "content", &json!({ "name": "Ada" }))
                 .unwrap(),
             "Hi Ada"
+        );
+        let requested = format!("x{}", "é".repeat(40));
+        let error = blade.render_db_field(&page, &requested, &json!({})).unwrap_err();
+        assert_eq!(
+            error.kind,
+            crate::ErrorKind::MissingField {
+                field: format!("x{}", "é".repeat(31))
+            }
         );
         let page = Page {
             content: "{!! name !!}",

@@ -6,7 +6,7 @@ use std::{borrow::Cow, fs, path::Path, sync::Arc, time::Duration};
 use laravel::{Application, foundation::ApplicationBuilder};
 use oxblade::loader::FilesystemLoader;
 use oxblade_string::{
-    DbOptions, DbTemplate, Limits, StringBlade,
+    DbOptions, DbTemplate, Limits, RestrictedBlade, StringBlade,
     laravel::{StringBladeConfig, StringBladeServiceProvider},
 };
 use serde_json::json;
@@ -34,6 +34,28 @@ async fn provider_resolves_one_shared_renderer_that_renders_strings() {
             .render_str("Hello {{ name }}", &json!({"name": "<Ada>"}))
             .unwrap(),
         "Hello &lt;Ada&gt;"
+    );
+}
+
+#[tokio::test]
+async fn provider_resolves_one_shared_restricted_renderer() {
+    let root = tempfile::tempdir().unwrap();
+    let app = application(root.path()).create();
+    app.boot().await.unwrap();
+
+    let blade: Arc<RestrictedBlade> = app.resolve::<RestrictedBlade>().await.into();
+    let same = app.resolve::<RestrictedBlade>().await.into();
+    assert!(Arc::ptr_eq(&blade, &same));
+    assert_eq!(
+        blade
+            .render_str("{{ name }}", &json!({ "name": "<Ada>" }))
+            .unwrap(),
+        "&lt;Ada&gt;"
+    );
+    assert!(
+        blade
+            .render_str("{!! name !!}", &json!({ "name": "<Ada>" }))
+            .is_err()
     );
 }
 

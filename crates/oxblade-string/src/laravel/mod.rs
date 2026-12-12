@@ -35,7 +35,7 @@ use ::laravel::{
 };
 use oxblade::loader::FilesystemLoader;
 
-use crate::{CacheOptions, DbOptions, Limits, StringBlade};
+use crate::{CacheOptions, DbOptions, Limits, RestrictedBlade, StringBlade};
 
 /// The engine's settings in the application's configuration.
 ///
@@ -90,7 +90,8 @@ impl StringBladeConfig {
         &self.db
     }
 
-    /// Sets the default reuse time. Zero compiles every string template on every render.
+    /// Sets the default reuse time. Zero compiles every string template the loader is asked for.
+    /// See [the unchanged-program shortcut](https://oss.bowerbird.si/oxblade-string/caching/#oxblades-own-program).
     #[must_use]
     pub fn with_cache_timeout(self, cache_timeout: Duration) -> Self {
         Self {
@@ -125,7 +126,8 @@ pub fn cache_timeout_from_env(env: &Env) -> Duration {
         .map_or_else(|| CacheOptions::default().default_expires(), Duration::from_secs)
 }
 
-/// Registers one shared [`StringBlade<FilesystemLoader>`] in the application's container.
+/// Registers a shared [StringBlade] with a [FilesystemLoader] and a shared [RestrictedBlade]
+/// in the application's container.
 ///
 /// It is the counterpart of the two PHP packages' service providers. The engine's templates
 /// include views under `resources/views`. See the [module documentation](self) for how an
@@ -159,6 +161,7 @@ impl ServiceProvider for StringBladeServiceProvider {
         let built = build(app.config(), settings).map(Arc::new);
         if let Ok(blade) = &built {
             app.instance_as(Arc::clone(blade));
+            app.instance_as(Arc::new(RestrictedBlade::new()));
         }
         let _ = self.built.set(built);
     }

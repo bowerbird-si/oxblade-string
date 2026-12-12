@@ -247,6 +247,9 @@
         },
         "blade.expressions": {
             "out": "10"
+        },
+        "blade.includes-isolated": {
+            "out": "[child|isolated]"
         }
     }
 }

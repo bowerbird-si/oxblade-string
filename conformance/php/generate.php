@@ -35,6 +35,7 @@ final class OracleFailure extends LogicException {}
 final class OracleModel extends Model
 {
     protected $guarded = [];
+
 }
 
 function jsonText(mixed $value, int $flags = 0): string
@@ -338,6 +339,8 @@ function stringCase(array $case, StringBladeServiceProvider $provider, array &$f
     }
     if ($operation === 'with') {
         $view->with($setup['with'])->withWord('fluent');
+    } elseif ($operation === 'with-errors') {
+        $view->withErrors($setup['errors']);
     } elseif ($operation === 'array-access') {
         $facts['array_access'] = arrayAccess($view);
     } elseif ($operation === 'get-data') {
@@ -356,6 +359,7 @@ function stringCase(array $case, StringBladeServiceProvider $provider, array &$f
     $out = match ($operation) {
         'engine-get' => $engine->get($viewData, $data),
         'to-string' => (string) $view,
+        'render-sections' => jsonText($view->renderSections()),
         default => $view->render(),
     };
     if (isset($setup['templateRefKey'])) {
@@ -391,7 +395,12 @@ function dbCase(array $case, array &$facts): string
     }
 
     $model = (new OracleModel)->setTable($case['model']['table']);
-    $model->setRawAttributes(array_intersect_key($case['model'], array_flip(['id', 'updated_at'])) + $case['model']['fields']);
+    $attributes = array_intersect_key($case['model'], array_flip(['id', 'updated_at'])) + $case['model']['fields'];
+    if (is_array($attributes['id'] ?? null)) {
+        $attributes['primaryKey'] = $attributes['id'];
+        unset($attributes['id']);
+    }
+    $model->setRawAttributes($attributes);
     $property = config('db-blade-compiler.model_property');
     $field = $options['field'] ?? $options['content_field'] ?? config('db-blade-compiler.model_default_field');
     // Direct compiler calls need the property. Leave the actual view to set it itself.

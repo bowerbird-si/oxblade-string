@@ -6,6 +6,20 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+### Fixed
+
+- Reuse compiled string templates only when the root file ID and compile settings match. Forward the application loader's lookup metadata.
+- Stream PHP-compatible database cache keys and bound missing-field diagnostics at a UTF-8 boundary.
+- Render unsigned 64-bit integers exactly in StringBlade with oxblade 0.6.1. RestrictedBlade keeps the restricted policy's number range.
+- Check wide JSON data with an iterator stack that grows with nesting depth.
+
+### Added
+
+- Register a shared RestrictedBlade in the Laravel provider.
+- Expand PHP conformance, compile the Laravel guide examples, and strengthen the cache, restricted-language and fuzz checks.
+
 ## [0.2.0] - 2026-12-11
 
 Requires `oxblade` 0.6 and `laravel-rust` 0.3 (was `oxblade` 0.5 and `laravel-rust` 0.2).

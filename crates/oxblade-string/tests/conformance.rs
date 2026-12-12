@@ -14,7 +14,7 @@ use oxblade::{
     value::{Value, ValueMap},
 };
 use oxblade_string::{
-    CacheOptions, DbOptions, DbTemplate, StepClock, StringBlade, StringTemplate, db_cache_key,
+    CacheOptions, DbOptions, DbTemplate, ErrorKind, StepClock, StringBlade, StringTemplate, db_cache_key,
 };
 use serde_json::{Value as Json, json};
 
@@ -287,20 +287,30 @@ fn blade_group_matches_php() -> Result<(), Box<dyn Error>> {
             .map_or_else(|| json!({}), |fields| Json::Object(fields.clone()));
         let result = match id.as_str() {
             // A raw echo prints a field the application declared markup; PHP prints any string.
-            "blade.echo-raw" => show(blade.render_with_markup(
+            "blade.echo-raw" => blade.render_with_markup(
                 &template,
                 &data(&case),
                 &[("label", data(&case)["label"].as_str().ok_or("label")?)],
-            )),
+            ),
             "blade.helpers-forms"
             | "blade.helpers-auth-can-env"
             | "blade.helpers-guest"
-            | "blade.helpers-error" => {
-                show(blade.render_with_request(&template, &data(&case), &request(&facts)))
-            }
-            _ => render(&blade, &template, &data(&case)),
+            | "blade.helpers-error" => blade.render_with_request(&template, &data(&case), &request(&facts)),
+            _ => blade.render(&template, &data(&case)),
         };
-        check(result, &id, &fixture, &mut failures);
+        if let Some(expected) = text(&case, "rust_error_kind") {
+            let actual = match result.as_ref().err().map(|error| &error.kind) {
+                Some(ErrorKind::Compile(_)) => "compile",
+                Some(ErrorKind::Load(_)) => "load",
+                Some(ErrorKind::Render(_)) => "render",
+                Some(_) => "another error",
+                None => "success",
+            };
+            same(&mut failures, &id, "Rust error kind", actual, expected);
+        } else if fixture.get("error").is_some() {
+            failures.push(format!("{id}: missing expected Rust error kind"));
+        }
+        check(show(result), &id, &fixture, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
@@ -322,11 +332,15 @@ fn string_group_matches_php() -> Result<(), Box<dyn Error>> {
             let blade = StringBlade::builder(MemoryLoader::new())
                 .clock(clock.clone())
                 .build()?;
+            let cache_key = cache_key.ok_or("reuse needs a cache key")?;
+            let ttl = Duration::from_secs(
+                setup["secondsTemplateCacheExpires"]
+                    .as_u64()
+                    .ok_or("reuse needs a TTL")?,
+            );
             let template = StringTemplate::new(source)
-                .with_cache_key(cache_key.ok_or("reuse needs a cache key")?)
-                .with_expires_after(Duration::from_secs(
-                    setup["secondsTemplateCacheExpires"].as_u64().unwrap_or(0),
-                ));
+                .with_cache_key(cache_key)
+                .with_expires_after(ttl);
             let first = render(&blade, &template, &data(&case));
             same(
                 &mut failures,
@@ -340,7 +354,8 @@ fn string_group_matches_php() -> Result<(), Box<dyn Error>> {
                 blade.set_force_recompile(true);
             }
             let second = StringTemplate::new(text(setup, "second_rust").ok_or("second_rust")?)
-                .with_cache_key(cache_key.ok_or("reuse needs a cache key")?);
+                .with_cache_key(cache_key)
+                .with_expires_after(ttl);
             render(&blade, &second, &data(&case))
         } else {
             let blade = engine(&case)?;
@@ -386,7 +401,20 @@ fn string_group_matches_php() -> Result<(), Box<dyn Error>> {
                 // PHP names the view after PHP's template; the port after its own pair.
                 same(&mut failures, &id, "name", &template.name(), &md5(source));
             }
-            render(&blade, &template, &view_data)
+            if id == "string.view.get-view-template" {
+                same(
+                    &mut failures,
+                    &id,
+                    "template",
+                    template.source(),
+                    text(&fixture, "template").unwrap_or_default(),
+                );
+            }
+            if id == "string.view.with-errors" {
+                show(blade.render_with_request(&template, &view_data, &request(setup)))
+            } else {
+                render(&blade, &template, &view_data)
+            }
         };
         check(result, &id, &fixture, &mut failures);
     }
@@ -435,6 +463,13 @@ fn model(case: &Json) -> Result<Model, Box<dyn Error>> {
         .collect::<Result<_, Box<dyn Error>>>()?;
     let id = match &model["id"] {
         Json::Null => None,
+        Json::Array(values) => Some(
+            values
+                .iter()
+                .map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned))
+                .collect::<Vec<_>>()
+                .join("_"),
+        ),
         value => Some(value.as_str().map_or_else(|| value.to_string(), str::to_owned)),
     };
     let updated_at = model["updated_at"].as_str().map(unix_seconds).transpose()?;
@@ -472,9 +507,9 @@ fn db_group_matches_php() -> Result<(), Box<dyn Error>> {
         };
         let setup = &case["setup"];
         let options = &case["options"];
-        let field = text(options, "field")
-            .or(text(options, "content_field"))
-            .unwrap_or("content");
+        let explicit_field = text(options, "field").or(text(options, "content_field"));
+        let default_field = text(options, "model_default_field").unwrap_or("content");
+        let field = explicit_field.unwrap_or(default_field);
         let mut model = model(&case)?;
         // The model holds the Rust pair of the field the case renders, when the model has it.
         if let Some(slot) = model.fields.get_mut(field) {
@@ -482,7 +517,11 @@ fn db_group_matches_php() -> Result<(), Box<dyn Error>> {
         }
         let blade = StringBlade::builder(views(&case)?)
             .clock(Arc::new(StepClock::at(1_700_000_000)))
-            .db_options(DbOptions::default().with_cache(options["cache"].as_bool().unwrap_or(false)))
+            .db_options(
+                DbOptions::default()
+                    .with_default_field(default_field)?
+                    .with_cache(options["cache"].as_bool().unwrap_or(false)),
+            )
             .build()?;
         if let Some(key) = text(&fixture, "key") {
             // Eloquent casts an auto-incrementing model's key to an integer: "A-2.0" is 0.
@@ -513,9 +552,15 @@ fn db_group_matches_php() -> Result<(), Box<dyn Error>> {
         } else {
             data(&case)
         };
+        let render_db = |model: &Model| {
+            show(match explicit_field {
+                Some(field) => blade.render_db_field(model, field, &view_data),
+                None => blade.render_db(model, &view_data),
+            })
+        };
         let result = match text(setup, "operation").unwrap_or_default() {
             "reuse" => {
-                let first = show(blade.render_db_field(&model, field, &view_data));
+                let first = render_db(&model);
                 same(
                     &mut failures,
                     &id,
@@ -523,7 +568,11 @@ fn db_group_matches_php() -> Result<(), Box<dyn Error>> {
                     first.as_deref().unwrap_or_default(),
                     text(&fixture, "first").unwrap_or_default(),
                 );
-                show(blade.render_str(text(setup, "second_rust").ok_or("second_rust")?, &view_data))
+                model.fields.insert(
+                    field.to_owned(),
+                    text(setup, "second_rust").ok_or("second_rust")?.to_owned(),
+                );
+                render_db(&model)
             }
             // PHP nests a view whose markup is printed unescaped. The caller renders it here
             // and declares it markup.
@@ -537,7 +586,7 @@ fn db_group_matches_php() -> Result<(), Box<dyn Error>> {
                 let template = StringTemplate::new(source);
                 show(blade.render_with_markup(&template, &json!({}), &[("fragment", nested.as_str())]))
             }
-            _ => show(blade.render_db_field(&model, field, &view_data)),
+            _ => render_db(&model),
         };
         check(result, &id, &fixture, &mut failures);
     }
@@ -563,6 +612,23 @@ fn php_facts_that_are_settings_match_the_port() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         CacheOptions::default().default_expires(),
         Duration::from_secs(300)
+    );
+    assert_eq!(
+        fixture("string.config.cache-timeout-null")?["effective_ttl"],
+        json!(0)
+    );
+    assert_eq!(fixture("string.view.null-template")?["template"], Json::Null);
+    assert_eq!(
+        fixture("string.view.null-template")?["name"],
+        json!("StringViewTemplate")
+    );
+    assert_eq!(
+        fixture("string.view.render-sections")?["out"],
+        json!("{\"body\":\"Body \"}")
+    );
+    assert_eq!(
+        fixture("string.compiler.text-reuse-time")?["error"]["class"],
+        json!("TypeError")
     );
     // STRING_BLADE_CACHE_TIMEOUT holds the setting; the Laravel provider reads it.
     assert_eq!(
@@ -594,7 +660,7 @@ fn every_case_has_a_fixture() -> Result<(), Box<dyn Error>> {
     }
     // One case per id across the three groups and one fixture per case: the count
     // parity.toml states.
-    assert_eq!(ids.len(), 157);
-    assert_eq!(fixtures, 157);
+    assert_eq!(ids.len(), 165);
+    assert_eq!(fixtures, 165);
     Ok(())
 }

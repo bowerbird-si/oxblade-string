@@ -35,7 +35,7 @@ pub enum ErrorKind {
     Render(Box<oxblade::error::Error>),
     /// The model has no field with that name.
     MissingField {
-        /// The field that was asked for.
+        /// The field that was asked for, truncated to 64 bytes at a UTF-8 boundary.
         field: String,
     },
     /// The data is not a JSON object.
@@ -82,6 +82,12 @@ impl Error {
     /// Creates an error without a template.
     pub(crate) fn new(kind: ErrorKind) -> Self {
         Self { kind, template: None }
+    }
+
+    pub(crate) fn missing_field(field: &str) -> Self {
+        Self::new(ErrorKind::MissingField {
+            field: bounded(field),
+        })
     }
 
     /// Creates a configuration error.

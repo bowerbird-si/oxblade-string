@@ -874,5 +874,44 @@
     },
     "options": {},
     "expect_error": true
+  },
+  {
+    "id": "db.cache.key-non-ascii",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key"
+      ]
+    },
+    "model": {
+      "table": "TÉ-1.2",
+      "id": 4,
+      "fields": {
+        "content": "keyed"
+      }
+    }
+  },
+  {
+    "id": "db.cache.key-composite",
+    "php": "keyed",
+    "rust": "keyed",
+    "data": {},
+    "setup": {
+      "observe": [
+        "key"
+      ]
+    },
+    "model": {
+      "table": "templates",
+      "id": [
+        4,
+        5
+      ],
+      "fields": {
+        "content": "keyed"
+      }
+    }
   }
 ]

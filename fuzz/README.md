@@ -6,10 +6,10 @@ data as JSON.
 
 | Target | Input | Invariants |
 | --- | --- | --- |
-| `render` | A template and JSON data, on `StringBlade` under the default limits | No panic. A successful render returns no more than the output limit. A template that spells none of the markup sinks (`{!!`, `@lang`, `@choice`, `@json`, `@js`) never prints a data value as markup: a canary in the data must not appear in the output. |
-| `restricted` | A template and JSON data, on `RestrictedBlade` | No panic. A successful render has every value of the data HTML-escaped: the canary must not appear in it. The output stays below a runaway size. |
-| `limits` | Templates built by nesting, repetition, loops and long chains; data nested deeply or padded, under small time budgets | Each case has the outcome it must give: a template over the size limit is `TemplateBytes`, oversized data is `DataBytes`, deep data is `DataDepth`, a loop that cannot finish is an engine limit, data that is not an object is `InvalidData`. |
-| `cache_keys` | A table, field, id and template | A key is 32 hex characters that follow PHP's recipe, or the key given. The same input gives the same key. |
+| `render` | Template and JSON on `StringBlade` | The sink-free render escapes the canary, each known sink has its own output assertion, and successful renders stay within the output limit. |
+| `restricted` | Template and JSON on `RestrictedBlade` | Escapes the canary and stays within the 256 KiB output budget of restricted policy v1. |
+| `limits` | Deep and wide data, loops, long chains and padded templates | Each case hits its stated size or render limit or produces the expected result. |
+| `cache_keys` | Table, field, id and template | Arbitrary inputs give deterministic lowercase hex keys. Fixed cases match the PHP oracle. |
 
 ## Run
 

@@ -96,3 +96,7 @@ mod tests {
         assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
     }
 }
+
+#[cfg(all(doctest, feature = "laravel"))]
+#[doc = include_str!("../../../docs/laravel.md")]
+mod laravel_guide {}

@@ -1,6 +1,6 @@
 //! Invariants: under the restricted policy, a template of any shape with any data either
 //! renders, with every value of the data HTML-escaped, or fails with one of the crate's
-//! errors. Nothing panics, and the output stays far below a runaway size.
+//! errors. Nothing panics, and the output respects the policy ceiling.
 
 #![no_main]
 
@@ -8,8 +8,8 @@ use libfuzzer_sys::fuzz_target;
 use oxblade_string::RestrictedBlade;
 use oxblade_string_fuzz::{leaked, split, with_canary};
 
-/// Far above what the policy's own ceilings let a template write.
-const OUTPUT_CEILING: usize = 16 * 1024 * 1024;
+/// The output budget of oxblade's restricted policy v1.
+const OUTPUT_CEILING: usize = 256 * 1024;
 
 fuzz_target!(|bytes: &[u8]| {
     let Some((source, data)) = split(bytes) else {

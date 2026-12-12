@@ -879,5 +879,65 @@
       "operation": "timestamp"
     },
     "port": "untested"
+  },
+  {
+    "id": "string.view.get-view-template",
+    "php": "Hello",
+    "rust": "Hello",
+    "data": {},
+    "setup": {
+      "observe": [
+        "template"
+      ]
+    }
+  },
+  {
+    "id": "string.view.with-errors",
+    "php": "@error('email'){{ $message }}@enderror",
+    "rust": "@error('email'){{ message }}@enderror",
+    "data": {},
+    "setup": {
+      "operation": "with-errors",
+      "errors": {
+        "email": [
+          "Invalid email"
+        ]
+      }
+    }
+  },
+  {
+    "id": "string.view.render-sections",
+    "php": "@section('body')Body @endsection",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "render-sections"
+    },
+    "port": "diverged"
+  },
+  {
+    "id": "string.view.null-template",
+    "php": null,
+    "rust": "",
+    "data": {},
+    "setup": {
+      "observe": [
+        "template",
+        "name"
+      ]
+    }
+  },
+  {
+    "id": "string.compiler.text-reuse-time",
+    "php": "TTL",
+    "rust": null,
+    "data": {},
+    "setup": {
+      "operation": "expiry",
+      "age": 10,
+      "default_ttl": "not numeric"
+    },
+    "expect_error": true,
+    "port": "diverged"
   }
 ]

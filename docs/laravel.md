@@ -11,6 +11,8 @@ oxblade-string = { version = "0.2", features = ["laravel"] }
 ```
 
 ```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
 use oxblade::loader::FilesystemLoader;
 use oxblade_string::{StringBlade, laravel::StringBladeServiceProvider};
 
@@ -23,10 +25,13 @@ app.boot().await.map_err(|error| error.to_string())?;
 
 let blade = app.resolve::<StringBlade<FilesystemLoader>>().await;
 let html = blade.render_str("Hello {{ name }}", &serde_json::json!({ "name": "Ada" }))?;
+# assert_eq!(html, "Hello Ada");
+# Ok(())
+# }
 ```
 
 The provider registers one `StringBlade<FilesystemLoader>` in the container. Resolving it
-again gives the same engine. Its templates include views under `resources/views`, as
+again gives the same engine. The provider also registers a shared `RestrictedBlade` for untrusted templates. String templates include views under `resources/views`, as
 `.blade.html` files. [Caching](caching.md), [database templates](database-views.md) and
 [Security](security.md) describe what that engine does.
 
@@ -38,7 +43,7 @@ provider supplies it only when the application has not:
 
 ```rust
 use std::time::Duration;
-use oxblade_string::{DbOptions, Limits, laravel::StringBladeConfig};
+use oxblade_string::{DbOptions, Limits, laravel::{StringBladeConfig, StringBladeServiceProvider}};
 
 let app = laravel::Application::configure()
     .with_providers(|providers| {
