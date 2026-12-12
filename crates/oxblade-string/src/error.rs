@@ -86,7 +86,7 @@ impl Error {
 
     pub(crate) fn missing_field(field: &str) -> Self {
         Self::new(ErrorKind::MissingField {
-            field: bounded(field),
+            field: field.to_owned(),
         })
     }
 
@@ -130,7 +130,7 @@ impl Error {
                 error.to_string()
             }
             ErrorKind::MissingField { field } => {
-                format!("the model has no string field `{field}`")
+                format!("the model has no string field `{}`", bounded(field))
             }
             ErrorKind::InvalidData(message) | ErrorKind::Config(message) => message.clone(),
         }
@@ -191,6 +191,21 @@ mod tests {
         let label = TemplateLabel::new(&"é".repeat(40), Some(&"x".repeat(100)));
         assert_eq!(label.cache_key, "é".repeat(32));
         assert_eq!(label.ref_key.as_deref(), Some("x".repeat(64).as_str()));
+    }
+
+    #[test]
+    fn missing_field_preserves_full_name_and_bounds_diagnostic_at_char_boundary() {
+        let requested = format!("x{}", "é".repeat(40));
+        let error = Error::missing_field(&requested);
+        assert_eq!(
+            error.kind,
+            ErrorKind::MissingField {
+                field: requested.clone()
+            }
+        );
+        let expected_display = format!("the model has no string field `x{}`", "é".repeat(31));
+        assert_eq!(error.message(), expected_display);
+        assert_eq!(error.to_string(), expected_display);
     }
 
     #[test]

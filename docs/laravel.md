@@ -31,7 +31,7 @@ let html = blade.render_str("Hello {{ name }}", &serde_json::json!({ "name": "Ad
 ```
 
 The provider registers one `StringBlade<FilesystemLoader>` in the container. Resolving it
-again gives the same engine. The provider also registers a shared `RestrictedBlade` for untrusted templates. String templates include views under `resources/views`, as
+again gives the same engine. Call `StringBladeServiceProvider::new().with_restricted()` to also register a shared `RestrictedBlade` for untrusted templates; the default provider leaves any application-registered `RestrictedBlade` untouched. String templates include views under `resources/views`, as
 `.blade.html` files. [Caching](caching.md), [database templates](database-views.md) and
 [Security](security.md) describe what that engine does.
 

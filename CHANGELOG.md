@@ -17,7 +17,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
-- Register a shared RestrictedBlade in the Laravel provider.
+- Add `StringBladeServiceProvider::with_restricted()` so registering a shared `RestrictedBlade` is opt-in and the default provider leaves existing application bindings untouched.
 - Expand PHP conformance, compile the Laravel guide examples, and strengthen the cache, restricted-language and fuzz checks.
 
 ## [0.2.0] - 2026-12-11

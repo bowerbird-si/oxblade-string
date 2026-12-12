@@ -40,7 +40,12 @@ async fn provider_resolves_one_shared_renderer_that_renders_strings() {
 #[tokio::test]
 async fn provider_resolves_one_shared_restricted_renderer() {
     let root = tempfile::tempdir().unwrap();
-    let app = application(root.path()).create();
+    let app = Application::configure()
+        .for_testing(root.path())
+        .with_providers(|providers| {
+            providers.add(StringBladeServiceProvider::new().with_restricted());
+        })
+        .create();
     app.boot().await.unwrap();
 
     let blade: Arc<RestrictedBlade> = app.resolve::<RestrictedBlade>().await.into();
@@ -57,6 +62,37 @@ async fn provider_resolves_one_shared_restricted_renderer() {
             .render_str("{!! name !!}", &json!({ "name": "<Ada>" }))
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn provider_preserves_an_existing_restricted_renderer_binding() {
+    use laravel::container::Registrar;
+    use laravel::foundation::ServiceProvider;
+
+    struct CustomRestrictedProvider(Arc<RestrictedBlade>);
+
+    impl ServiceProvider for CustomRestrictedProvider {
+        fn register(&self, app: &mut Registrar) {
+            app.instance_as(Arc::clone(&self.0));
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let custom = Arc::new(RestrictedBlade::new());
+    let app = Application::configure()
+        .for_testing(root.path())
+        .with_providers({
+            let custom = Arc::clone(&custom);
+            move |providers| {
+                providers.add(CustomRestrictedProvider(custom));
+                providers.add(StringBladeServiceProvider::new());
+            }
+        })
+        .create();
+    app.boot().await.unwrap();
+
+    let resolved: Arc<RestrictedBlade> = app.resolve::<RestrictedBlade>().await.into();
+    assert!(Arc::ptr_eq(&resolved, &custom));
 }
 
 struct Page {

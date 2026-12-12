@@ -311,8 +311,12 @@ mod tests {
         assert_eq!(
             error.kind,
             crate::ErrorKind::MissingField {
-                field: format!("x{}", "é".repeat(31))
+                field: requested.clone()
             }
+        );
+        assert_eq!(
+            error.message(),
+            format!("the model has no string field `x{}`", "é".repeat(31))
         );
         let page = Page {
             content: "{!! name !!}",

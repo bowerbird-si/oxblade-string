@@ -246,7 +246,7 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 The engine is `oxblade` 0.6.
 
 <!-- kit:counts -->
-96 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+98 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

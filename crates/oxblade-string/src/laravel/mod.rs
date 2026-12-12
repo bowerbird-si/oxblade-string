@@ -126,8 +126,8 @@ pub fn cache_timeout_from_env(env: &Env) -> Duration {
         .map_or_else(|| CacheOptions::default().default_expires(), Duration::from_secs)
 }
 
-/// Registers a shared [StringBlade] with a [FilesystemLoader] and a shared [RestrictedBlade]
-/// in the application's container.
+/// Registers a shared [StringBlade] with a [FilesystemLoader] in the application's container,
+/// and optionally a shared [RestrictedBlade] via [`with_restricted`](Self::with_restricted).
 ///
 /// It is the counterpart of the two PHP packages' service providers. The engine's templates
 /// include views under `resources/views`. See the [module documentation](self) for how an
@@ -135,6 +135,7 @@ pub fn cache_timeout_from_env(env: &Env) -> Duration {
 #[derive(Default)]
 pub struct StringBladeServiceProvider {
     built: OnceLock<Result<Arc<StringBlade<FilesystemLoader>>, crate::Error>>,
+    register_restricted: bool,
 }
 
 impl StringBladeServiceProvider {
@@ -142,6 +143,15 @@ impl StringBladeServiceProvider {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Also registers a shared [`RestrictedBlade`] in the application's container.
+    ///
+    /// Opt-in so the default provider leaves any earlier [`RestrictedBlade`] binding untouched.
+    #[must_use]
+    pub const fn with_restricted(mut self) -> Self {
+        self.register_restricted = true;
+        self
     }
 }
 
@@ -161,7 +171,9 @@ impl ServiceProvider for StringBladeServiceProvider {
         let built = build(app.config(), settings).map(Arc::new);
         if let Ok(blade) = &built {
             app.instance_as(Arc::clone(blade));
-            app.instance_as(Arc::new(RestrictedBlade::new()));
+            if self.register_restricted {
+                app.instance_as(Arc::new(RestrictedBlade::new()));
+            }
         }
         let _ = self.built.set(built);
     }
