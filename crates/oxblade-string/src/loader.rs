@@ -106,6 +106,38 @@ impl Drop for Compiling {
     }
 }
 
+#[cfg(test)]
+static ON_COMPILE_CONTENTION: Mutex<Option<(std::thread::ThreadId, std::sync::mpsc::Sender<()>)>> =
+    Mutex::new(None);
+
+fn acquire_compile_lock() -> MutexGuard<'static, ()> {
+    #[cfg(test)]
+    {
+        match COMPILE_LOCK.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let mut slot = ON_COMPILE_CONTENTION
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if slot
+                    .as_ref()
+                    .is_some_and(|(tid, _)| *tid == std::thread::current().id())
+                    && let Some((_, tx)) = slot.take()
+                {
+                    let _ = tx.send(());
+                }
+                drop(slot);
+                COMPILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+            }
+        }
+    }
+    #[cfg(not(test))]
+    {
+        COMPILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// Enters a compile: takes the compile lock unless this thread is inside a compile already.
 /// A compile that starts inside another, from a callback that renders on the same engine or
 /// on another one, is already inside the lock.
@@ -116,7 +148,7 @@ fn enter_compile() -> Compiling {
         held
     });
     Compiling {
-        _lock: (!held).then(|| COMPILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)),
+        _lock: (!held).then(acquire_compile_lock),
     }
 }
 
@@ -297,4 +329,121 @@ impl<L: Loader> Loader for RootLoader<L> {
 
 fn missing() -> Error {
     Error::new(ErrorKind::Load, "view not found", None)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::BTreeMap,
+        sync::{Arc, Mutex, mpsc},
+        time::Duration,
+    };
+
+    use oxblade::{loader::MemoryLoader, region::Registration};
+    use serde_json::json;
+
+    use super::ON_COMPILE_CONTENTION;
+    use crate::StringBlade;
+
+    struct ClearContentionHook;
+
+    impl Drop for ClearContentionHook {
+        fn drop(&mut self) {
+            *ON_COMPILE_CONTENTION
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
+    }
+
+    #[test]
+    fn competing_compile_allows_a_nested_render_on_the_other_engine() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let _clear = ClearContentionHook;
+        let (b_registered_tx, b_registered_rx) = mpsc::channel();
+        let (a_entered, a_ready) = mpsc::channel();
+        let (b_contended_tx, b_contended_rx) = mpsc::channel();
+        let b_contended_rx = Mutex::new(b_contended_rx);
+        let events: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let b_events = Arc::clone(&events);
+        let b_thread_id: Arc<Mutex<Option<std::thread::ThreadId>>> = Arc::new(Mutex::new(None));
+        let b_thread_id_check = Arc::clone(&b_thread_id);
+
+        let b = Arc::new(
+            StringBlade::builder(MemoryLoader::new())
+                .extend(|builder| {
+                    builder.echo_source(Registration::new("test.concurrent_b", "1"), move |_| {
+                        let is_b_thread =
+                            *b_thread_id_check.lock().expect("tid lock") == Some(std::thread::current().id());
+                        b_events.lock().expect("events lock").push(if is_b_thread {
+                            "b_compile"
+                        } else {
+                            "a_nested_compile"
+                        });
+                        Ok(None)
+                    })
+                })?
+                .build()?,
+        );
+        let nested = Arc::clone(&b);
+        let a_events = Arc::clone(&events);
+        let a = StringBlade::builder(MemoryLoader::new())
+            .extend(|builder| {
+                builder.echo_source(Registration::new("test.concurrent", "1"), move |_| {
+                    a_entered.send(()).expect("the second thread is waiting");
+                    b_contended_rx
+                        .lock()
+                        .expect("lock")
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("second thread observed the held compile lock");
+                    let html = nested
+                        .render_str("nested {{ m }}", &json!({ "m": 2 }))
+                        .map_err(|error| {
+                            oxblade::error::Error::new(
+                                oxblade::error::ErrorKind::Render,
+                                error.to_string(),
+                                None,
+                            )
+                        })?;
+                    a_events.lock().expect("events lock").push("a_nested_done");
+                    Ok(Some(format!("'{html}'")))
+                })
+            })?
+            .build()?;
+
+        let (results, finished) = mpsc::channel();
+        let a_results = results.clone();
+        let second = std::thread::spawn(move || {
+            let tid = std::thread::current().id();
+            *b_thread_id.lock().expect("tid lock") = Some(tid);
+            *ON_COMPILE_CONTENTION
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((tid, b_contended_tx));
+            b_registered_tx.send(()).expect("main thread waiting");
+            a_ready
+                .recv_timeout(Duration::from_secs(5))
+                .expect("first compile entered");
+            let _ = results.send(("b", b.render_str("other {{ m }}", &json!({ "m": 3 }))));
+        });
+        b_registered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("second thread installed contention hook");
+        let first = std::thread::spawn(move || {
+            let _ = a_results.send(("a", a.render_str("{{ n }}", &json!({ "n": 1 }))));
+        });
+
+        let mut actual = BTreeMap::new();
+        for _ in 0..2 {
+            let (engine, html) = finished.recv_timeout(Duration::from_secs(5))?;
+            actual.insert(engine, html?);
+        }
+        first.join().expect("first render thread completed");
+        second.join().expect("second render thread completed");
+        assert_eq!(actual["a"], "nested 2");
+        assert_eq!(actual["b"], "other 3");
+        assert_eq!(
+            *events.lock().expect("events lock"),
+            vec!["a_nested_compile", "a_nested_done", "b_compile"]
+        );
+        Ok(())
+    }
 }
