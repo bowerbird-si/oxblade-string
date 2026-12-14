@@ -12,8 +12,8 @@ pub const DEFAULT_WORK: usize = 1 << 27;
 
 /// Resource limits of one engine.
 ///
-/// Three are checked before a template is parsed: the size of the template and of its data,
-/// and how deep the data nests. The rest are the engine's budgets for a render: output,
+/// Source and input caps are checked before parsing, including view data and request facts.
+/// The rest are the engine's budgets for a render: output,
 /// loop iterations, collection size, depth of nested views, and evaluation work.
 ///
 /// The iteration limit and the work limit bound the time a render can take. A loop that
@@ -21,8 +21,6 @@ pub const DEFAULT_WORK: usize = 1 << 27;
 /// so the work limit is the one that stops it: 2^27 engine operations by default, an eighth
 /// of oxblade's default. The measurements are in this package's `docs/security.md`.
 ///
-/// Neither PHP package has limits. They are added here because a template must not be able
-/// to take unbounded time or memory.
 ///
 /// ```
 /// use oxblade_string::Limits;
@@ -35,6 +33,8 @@ pub const DEFAULT_WORK: usize = 1 << 27;
 pub struct Limits {
     template_bytes: usize,
     data_bytes: usize,
+    request_bytes: usize,
+    included_view_bytes: usize,
     output_bytes: usize,
     iterations: usize,
     expansion: usize,
@@ -47,6 +47,8 @@ impl Default for Limits {
         Self {
             template_bytes: 256 * 1024,
             data_bytes: 256 * 1024,
+            request_bytes: 256 * 1024,
+            included_view_bytes: 256 * 1024,
             output_bytes: 1024 * 1024,
             iterations: 20_000,
             expansion: 100_000,
@@ -93,10 +95,24 @@ impl Limits {
         "256 KiB"
     );
     limit!(
+        request_bytes,
+        with_request_bytes,
+        request_bytes,
+        "request payload, including map keys and nested values, in bytes",
+        "256 KiB"
+    );
+    limit!(
+        included_view_bytes,
+        with_included_view_bytes,
+        included_view_bytes,
+        "source of each included view, in bytes",
+        "256 KiB"
+    );
+    limit!(
         output_bytes,
         with_output_bytes,
         output_bytes,
-        "output of a render, in bytes",
+        "output of a render including nested views, in bytes",
         "1 MiB"
     );
     limit!(
@@ -182,6 +198,21 @@ mod tests {
             .unwrap();
         assert_eq!((limits.template_bytes(), limits.depth()), (10, 3));
         assert_eq!(limits.data_bytes(), Limits::default().data_bytes());
+    }
+
+    #[test]
+    fn request_and_include_caps_have_safe_configurable_defaults() {
+        let defaults = Limits::default();
+        assert_eq!(defaults.request_bytes(), 256 * 1024);
+        assert_eq!(defaults.included_view_bytes(), 256 * 1024);
+        assert!(defaults.with_request_bytes(0).is_err());
+        assert!(defaults.with_included_view_bytes(0).is_err());
+        let limits = defaults
+            .with_request_bytes(12)
+            .unwrap()
+            .with_included_view_bytes(34)
+            .unwrap();
+        assert_eq!((limits.request_bytes(), limits.included_view_bytes()), (12, 34));
     }
 
     #[test]

@@ -100,7 +100,7 @@ tests = [
 id = "string.config.autoload-directives"
 upstream = "wpb/string-blade-compiler: config('blade.autoload_custom_directives'), env STRING_BLADE_AUTOLOAD"
 status = "diverged"
-reason = "PHP copies the file compiler's directives to the string compiler when the provider boots. The engine has no second compiler to copy from: register the directive on the engine (StringBladeBuilder::directive). The fixtures record that PHP's option throws at boot on Laravel 13.45."
+reason = "Register custom directives on the rendering engine with StringBladeBuilder::directive."
 tests = ["conformance/cases/string.json#string.config.autoload-directives-default", "conformance/cases/string.json#string.config.autoload-directives-enabled"]
 
 [[ability]]
@@ -339,9 +339,9 @@ tests = ["conformance/cases/string.json#string.file-compiler.force-direct"]
 
 [[ability]]
 id = "string.facade"
-upstream = "wpb/string-blade-compiler: the StringBlade facade (it throws on Laravel 13.45)"
+upstream = "wpb/string-blade-compiler: the StringBlade facade"
 status = "diverged"
-reason = "There is no facade. With the `laravel` feature the provider registers `StringBlade<FilesystemLoader>` in the container, and an application resolves that type or binds an engine of its own."
+reason = "With the laravel feature the provider registers StringBlade<FilesystemLoader> in the container."
 tests = ["crates/oxblade-string/tests/laravel.rs::provider_resolves_one_shared_renderer_that_renders_strings", "conformance/cases/string.json#string.facade"]
 
 [[ability]]
@@ -353,7 +353,7 @@ tests = ["conformance/cases/string.json#string.is-timestamp"]
 
 [[ability]]
 id = "string.stale-content"
-upstream = "wpb/string-blade-compiler: a reused cache_key with changed content renders the old template until it expires"
+upstream = "wpb/string-blade-compiler: reuse a cache_key after the template source changes"
 status = "diverged"
 reason = "A compiled template is reused only for the same content. A key whose template changed is compiled again, so an edit is seen at once."
 tests = ["crates/oxblade-string/tests/engine.rs::a_reused_key_never_serves_the_old_template", "crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.options.ttl-fresh"]
@@ -371,7 +371,7 @@ tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", 
 id = "blade.echo-raw"
 upstream = "wpb/string-blade-compiler: {!! !!} prints any string unescaped"
 status = "diverged"
-reason = "A raw echo prints a field the application declared markup (render_with_markup) and fails on plain JSON data. PHP prints any string. The fixture matches for a declared field."
+reason = "A raw echo prints a field declared with render_with_markup. A raw echo of plain data is a render error except for null, which prints nothing."
 tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "crates/oxblade-string/tests/engine.rs::markup_prints_as_it_is_and_plain_data_never_does", "conformance/cases/blade.json#blade.echo-raw"]
 
 [[ability]]
@@ -553,14 +553,14 @@ tests = [
 id = "db.cache.key-id-cast"
 upstream = "flynsarmy/db-blade-compiler: Eloquent casts an auto-incrementing model's key to an integer"
 status = "diverged"
-reason = "PHP reads $model->id through Eloquent, which turns \"A-2.0\" into 0 for an auto-incrementing model. The engine takes the id the model's DbTemplate::id returns, unchanged."
+reason = "The engine uses the id supplied by DbTemplate::id."
 tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.cache.key-punctuation"]
 
 [[ability]]
 id = "db.cache.expiry"
 upstream = "flynsarmy/db-blade-compiler: isExpired($model): cache off, no file, strtotime(updated_at) against the file's time"
 status = "diverged"
-reason = "Not a public method here. PHP never calls it while rendering (DbView recompiles every time). The engine applies the same rule with the cache switch on, and a test compares each decision with PHP's."
+reason = "The engine applies the expiry rule when database caching is enabled."
 tests = ["crates/oxblade-string/src/cache.rs::database_expiry_decisions_match_php", "conformance/cases/db.json#db.cache.expiry-older", "conformance/cases/db.json#db.cache.expiry-newer"]
 
 [[ability]]
@@ -635,7 +635,7 @@ tests = ["conformance/cases/db.json#db.render-callback-wrap", "conformance/cases
 id = "db.gather-data"
 upstream = "flynsarmy/db-blade-compiler: gatherData() merges shared data and renders Renderables"
 status = "diverged"
-reason = "Not ported as a method. PHP never calls it while rendering, so a database template has only the passed data in scope; the engine does the same, and the fixture shows both failing on a shared variable."
+reason = "Only the data passed to the renderer is in scope."
 tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.gather-data"]
 
 [[ability]]
@@ -647,23 +647,23 @@ tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "co
 
 [[ability]]
 id = "db.includes"
-upstream = "flynsarmy/db-blade-compiler: @include and @extends fail with Undefined variable $__env"
+upstream = "flynsarmy/db-blade-compiler: use @include and @extends in a model field"
 status = "diverged"
-reason = "PHP evaluates a database template without a view factory. The engine resolves includes and layouts through its loader, as for a string template."
+reason = "The engine resolves includes and layouts through its loader for both string and model templates."
 tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.includes-include", "conformance/cases/db.json#db.includes-extends"]
 
 [[ability]]
 id = "db.missing-field"
-upstream = "flynsarmy/db-blade-compiler: a model without the field renders an empty string"
+upstream = "flynsarmy/db-blade-compiler: render a model without the requested field"
 status = "diverged"
-reason = "A missing field is an error (ErrorKind::MissingField). PHP renders nothing and only notes a deprecation."
+reason = "A missing field returns ErrorKind::MissingField."
 tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "crates/oxblade-string/tests/engine.rs::a_model_field_renders_with_only_the_data_in_scope", "conformance/cases/db.json#db.missing-field"]
 
 [[ability]]
 id = "db.field-type"
-upstream = "flynsarmy/db-blade-compiler: a field that is not a string throws a TypeError"
+upstream = "flynsarmy/db-blade-compiler: render a model field that is not a string"
 status = "diverged"
-reason = "`DbTemplate::field` returns a string or `None`: a field that is not a string is `ErrorKind::MissingField`, where PHP throws a TypeError."
+reason = "DbTemplate::field returns a string or None. A missing string returns ErrorKind::MissingField."
 tests = ["crates/oxblade-string/tests/conformance.rs::db_group_matches_php", "conformance/cases/db.json#db.field-type"]
 
 [[ability]]
@@ -710,7 +710,7 @@ reason = 'Every string template is rendered under the reserved name `<string>`, 
 id = "string.config.env-raw"
 upstream = "wpb/string-blade-compiler: config/blade.php returns env('STRING_BLADE_CACHE_TIMEOUT') as it is; the string view substitutes zero only for a null value"
 status = "diverged"
-reason = "The Laravel provider reads the variable as a non-negative whole number of seconds, and a missing, empty or unreadable value gives the default of 300 seconds, where PHP keeps what it cannot use and fails when a compiled template's age is checked."
+reason = "The provider reads the variable as a non-negative whole number of seconds. Missing, empty or unreadable values use the 300-second default."
 tests = ["crates/oxblade-string/src/laravel/mod.rs::missing_or_unreadable_environment_timeout_is_the_default"]
 
 [[ability]]
@@ -750,26 +750,26 @@ tests = ["crates/oxblade-string/tests/engine.rs::conditions_are_booleans"]
 id = "string.finder-namespaces-boot-order"
 upstream = "wpb/string-blade-compiler: namespace hints when the view factory is resolved early or recreated"
 status = "diverged"
-reason = "PHP loses the namespace or the string engine in these boot orders. Rust uses the caller's loader directly."
+reason = "The rendering engine resolves namespaces through the loader supplied by the caller."
 tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.finder-namespaces-resolved-factory", "conformance/cases/string.json#string.finder-namespaces-recreated-factory"]
 
 [[ability]]
 id = "string.custom-conditions-string-only"
 upstream = "wpb/string-blade-compiler: condition registered only on the string compiler"
 status = "diverged"
-reason = "PHP resolves the condition on its file compiler. Rust registers it once on the rendering engine."
+reason = "Register a custom condition once on the rendering engine."
 tests = ["crates/oxblade-string/tests/conformance.rs::string_group_matches_php", "conformance/cases/string.json#string.custom-conditions-string-only"]
 
 [[ability]]
 id = "string.config.cache-timeout-null"
 upstream = "wpb/string-blade-compiler: explicitly null configured reuse time"
 status = "diverged"
-reason = "PHP converts null to zero. The Rust provider defaults to 300 seconds unless configured with an explicit zero."
+reason = "The provider defaults to 300 seconds unless configured with an explicit value."
 tests = ["crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port", "conformance/cases/string.json#string.config.cache-timeout-null"]
 
 [[ability]]
 id = "string.config.cache-timeout-text"
 upstream = "wpb/string-blade-compiler: nonnumeric reuse time while a compiled file exists"
 status = "diverged"
-reason = "PHP raises TypeError when checking expiry. The Rust provider falls back to its default for unreadable environment values."
+reason = "The provider falls back to its default for unreadable environment values."
 tests = ["crates/oxblade-string/tests/conformance.rs::php_facts_that_are_settings_match_the_port", "conformance/cases/string.json#string.compiler.text-reuse-time"]

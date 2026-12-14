@@ -14,7 +14,8 @@ runs and evaluates it over a JSON object with no registrations, loader or reques
 - The crate adds `RestrictedBlade`, a thin wrapper over that environment: `render_str`,
   `render`, `render_db`, `render_db_field` and `check_str`.
 - The crate adds nothing to the policy: no registrations, no loader, no extra allow-list, and
-  none of its own limits. The policy's ceilings are the ceilings.
+  no changes to the policy's render ceilings. Since 0.3.0, a restricted engine keeps eight
+  source-keyed environments under its own fixed policy. See the [threat model](../threat-model.md).
 - `StringBlade` keeps its contract: a template on it is code, and the crate says so wherever
   the two engines are introduced.
 - The language and the refusals are documented from what the engine does, with tests for each

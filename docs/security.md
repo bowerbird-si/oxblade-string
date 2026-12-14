@@ -13,10 +13,10 @@ registered on its engine, and oxblade's built-ins. It includes every view the lo
   to the people who may deploy code.
 - For a template from an author you do not trust, use `RestrictedBlade`.
 
-What a template cannot do on `StringBlade`, where PHP could:
+The engine enforces these boundaries:
 
 - Run PHP. `@php` and `<?php` are compile errors in oxblade.
-- Write files. PHP writes compiled templates to disk; this crate holds them in memory.
+- Compiled templates stay in memory.
 - Call anything the application did not register on this engine. The engine does not inherit
   the application's other services.
 - Print a raw `@dump` or stop through `@dd` unless the application turns oxblade's debug
@@ -50,7 +50,8 @@ Everything else is refused with an error that names the line and column: raw `{!
 
 The policy fixes its own ceilings, and this crate adds none: a template of at most 64 KiB, and
 data at most 32 levels deep, with at most 4096 entries in one container and 16 384 values in
-all. This crate's limits below do not apply to it. Measured in a release build, a three-deep
+all. It caches up to eight admitted programs under the exact source. The restricted policy
+checks render data and budgets on every invocation. Measured in a release build, a three-deep
 loop over 4096 items and a template at the size limit made of echoes were each stopped within
 0.4 milliseconds.
 
@@ -71,8 +72,7 @@ these print without escaping, and each needs the application's decision:
 | `@json(value)`, `@js(value)`, `{{ json(value) }}`, `{{ js(value) }}` | Always, as encoded text. The defaults encode `<` and `>` so the result is safe inside a script. Explicit JSON flags replace the defaults. The JavaScript encoder always adds Laravel’s required escaping flags. |
 | A request value | The application put markup the engine trusts into the request, with `Value::html`. |
 
-In PHP a raw echo prints any string. Here plain JSON data is never printed raw by an echo:
-declare the field with `render_with_markup`, and sanitize the value first when it comes from
+To print a JSON field as raw markup, declare it with `render_with_markup`. Sanitize it first when it comes from
 someone you do not trust. Never pass data a user wrote as the key of `@lang` or `@choice`, or
 in their replacements: write `{{ __(key) }}`, which escapes the result.
 
@@ -88,19 +88,26 @@ session, the validation errors, the user and the environment name. Without them 
 for lack of a session token, and the environment is `production`. A user in the request reaches
 `@auth`, `@guest` and `auth_user` inside them; there is no `auth()` function.
 
-The JSON byte limit applies only to view data. Oxblade meters operations on request facts
-during evaluation. Pass only the request values the template may see.
+Request facts have a separate 256 KiB cap and a 64-level nesting ceiling. The cap counts raw
+UTF-8 bytes for the environment, locale, map keys, ability names and plain or HTML strings.
+Each value and each ability takes one additional byte. Native integers and floats take eight
+payload bytes, and JSON numbers use their serialized byte length. This check walks borrowed
+data before oxblade copies it. Pass plain values or borrowed JSON. Application engine objects
+have no bounded representation and return `ErrorKind::InvalidData`. The app supplies and
+budgets its own request attachments.
 
 ## Limits
 
-PHP has no limits. Every render on `StringBlade` is bounded:
+Every render on `StringBlade` uses these limits:
 
 | Bound | Default | Set with |
 | --- | --- | --- |
 | Template source | 256 KiB | `Limits::with_template_bytes` |
 | Data, as JSON | 256 KiB | `Limits::with_data_bytes` |
 | Data nesting | 64 levels | fixed |
-| Output of a render | 1 MiB | `Limits::with_output_bytes` |
+| Request facts | 256 KiB | `Limits::with_request_bytes` |
+| Source of each included view | 256 KiB | `Limits::with_included_view_bytes` |
+| Output of a render including nested views | 1 MiB | `Limits::with_output_bytes` |
 | Loop iterations of a render | 20 000 | `Limits::with_iterations` |
 | Items in a collection during a render | 100 000 | `Limits::with_expansion` |
 | Depth of nested views | 64 | `Limits::with_depth` |
@@ -113,8 +120,11 @@ number of entries in the data is not checked on its own, only what a render does
 `ErrorKind::Limit`. `with_work` refuses `usize::MAX`, which oxblade reads as unlimited: a
 render here is always bounded.
 
-The limits apply to the string template. Views it includes come from the loader and are the
-application's.
+An oversized included view returns `ErrorKind::Limit(LimitKind::IncludedViewBytes)` before
+the engine parses its source. The application loader owns the lookup and any read or allocation
+needed to return the source. Use trusted view files and keep the loader's own reads bounded
+when it can retrieve large inputs. Nested views spend the render's shared output budget,
+including bytes buffered or copied during rendering.
 
 ## What a render can cost
 

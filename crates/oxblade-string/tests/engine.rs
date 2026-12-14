@@ -830,3 +830,76 @@ fn php_variable_syntax_is_a_compile_error() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn request_byte_limit_applies_before_render_and_on_cache_hits() -> Result<(), Box<dyn Error>> {
+    let limits = Limits::default().with_request_bytes(7)?;
+    let blade = StringBlade::builder(MemoryLoader::new()).limits(limits).build()?;
+    let template = StringTemplate::new("@auth{{ auth_user }}@endauth");
+    let data = json!({});
+    let request = RequestContext::new().with_environment("dev");
+
+    for user in ["é", "éa"] {
+        let request = request.clone().with_user(Value::string(user));
+        assert_eq!(blade.render_with_request(&template, &data, &request)?, user);
+    }
+    let request = request.with_user(Value::string("éé"));
+    let error = blade.render_with_request(&template, &data, &request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
+    assert!(error.template.is_some());
+    Ok(())
+}
+
+#[test]
+fn included_view_size_is_checked_before_parsing_for_each_lookup() -> Result<(), Box<dyn Error>> {
+    let views = MemoryLoader::new()
+        .view("under", "é")
+        .view("exact", "éab")
+        .view("over", "{{ broken")
+        .view("components.card", "{{ broken");
+    let blade = StringBlade::builder(views)
+        .limits(Limits::default().with_included_view_bytes(4)?)
+        .build()?;
+    let data = json!({});
+
+    assert_eq!(blade.render_str("@include('under')", &data)?, "é");
+    assert_eq!(blade.render_str("@includeIf('exact')", &data)?, "éab");
+    assert_eq!(blade.render_str("@includeIf('missing')", &data)?, "");
+    for root in [
+        "@include('over')",
+        "@includeIf('over')",
+        "@extends('over')",
+        "<x-card />",
+    ] {
+        let error = blade.render_str(root, &data).unwrap_err();
+        assert_eq!(
+            error.kind,
+            ErrorKind::Limit(LimitKind::IncludedViewBytes),
+            "{root}: {error}"
+        );
+    }
+
+    let views = MemoryLoader::new()
+        .view("nested", "@include('over')")
+        .view("over", "é".repeat(10));
+    let blade = StringBlade::builder(views)
+        .limits(Limits::default().with_included_view_bytes(16)?)
+        .build()?;
+    let error = blade.render_str("@include('nested')", &data).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::IncludedViewBytes));
+    Ok(())
+}
+
+#[test]
+fn included_view_output_spends_the_renders_output_budget() -> Result<(), Box<dyn Error>> {
+    let blade = StringBlade::builder(MemoryLoader::new().view("view", "{{ text }}"))
+        .limits(Limits::default().with_output_bytes(128)?)
+        .build()?;
+    let root = "a @include('view')";
+    assert_eq!(blade.render_str(root, &json!({"text": "ééx"}))?, "a ééx");
+    let error = blade
+        .render_str(root, &json!({"text": "é".repeat(65)}))
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::Render));
+    Ok(())
+}

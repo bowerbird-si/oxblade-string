@@ -7,7 +7,7 @@ Register `StringBladeServiceProvider` in Laravel for Rust and configure cache ti
 Enable the `laravel` feature and add the provider to the application:
 
 ```toml
-oxblade-string = { version = "0.2", features = ["laravel"] }
+oxblade-string = { version = "0.3", features = ["laravel"] }
 ```
 
 ```rust
@@ -75,25 +75,16 @@ When the application does not set `StringBladeConfig`, the provider reads
 STRING_BLADE_CACHE_TIMEOUT=600
 ```
 
-This is a deliberate difference from PHP. PHP's `config/blade.php` returns `env()` as it is.
-Its string view substitutes zero, which compiles on every render, only for a null value; any
-other value stays, and text that is not a number fails when a compiled template's age is
-checked. Here a missing, empty or unreadable value gives the default of 300 seconds, and zero
-has to be written out. An application's configuration wins over the environment.
+A missing, empty or unreadable value gives the default of 300 seconds. Set zero explicitly
+to disable reuse by time. Application configuration takes precedence over the environment.
 
-## What the provider does not do
+## Application engine support
 
-PHP's `wpb/string-blade-compiler` replaces the application's view factory, so a string template
-shares the application's compiler, view finder and shared data. `flynsarmy/db-blade-compiler`
-replaces none of them. In Laravel for Rust 0.3 an engine receives a template only after the
-framework resolved a view file, so a package cannot hand the application's Blade engine an
-in-memory source.
+The provider registers its own engine to render in-memory templates. Rendering an in-memory
+source through Laravel's application engine awaits upstream support in `laravel-rust`.
 
 The engine the provider registers keeps its own registrations: it has no helpers, directives,
 conditions or components beyond oxblade's built-ins, and nothing can be added to it after it is
 built. To register any, leave out the provider, build an engine with `StringBlade::builder` as
 in [Getting started](getting-started.md#register-what-templates-may-call), and register it in
 the container from a provider of your own, as the same type, `StringBlade<FilesystemLoader>`.
-
-When the framework can render an in-memory view source through the application's engine, a
-later release will offer that path.

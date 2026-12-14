@@ -24,6 +24,7 @@ use crate::{
     error::{Error, LimitKind, TemplateLabel},
     limits::Limits,
     loader::{Current, ROOT, RootLoader},
+    request,
     template::StringTemplate,
 };
 
@@ -166,7 +167,7 @@ impl<L: Loader> StringBlade<L> {
     ///
     /// PHP: `view(['template' => …], $data)->render()`. `{{ }}` escapes the data.
     pub fn render(&self, template: &StringTemplate, data: &Json) -> Result<String, Error> {
-        self.render_template(template, data, &[], &RequestContext::default())
+        self.render_template(template, data, &[], None)
     }
 
     /// Renders a template with data in which the application declares fields trusted markup.
@@ -180,22 +181,23 @@ impl<L: Loader> StringBlade<L> {
         data: &Json,
         markup: Markup<'_>,
     ) -> Result<String, Error> {
-        self.render_template(template, data, markup, &RequestContext::default())
+        self.render_template(template, data, markup, None)
     }
 
     /// Renders a template with the request's facts: session, errors, user, environment.
     ///
     /// PHP helpers that read the request (`@csrf`, `@error`, `@env`, `@auth`) find it
-    /// themselves. Here the caller passes what the template may see. The JSON byte limit
-    /// applies only to view data. Oxblade accounts for operations on request facts within its
-    /// evaluation budgets.
+    /// themselves. Here the caller passes what the template may see. Request facts have
+    /// their own [`Limits::request_bytes`] cap, separate from view data. Use strings, scalars,
+    /// lists, maps or borrowed JSON for request values. Engine objects have no bounded
+    /// payload representation and are refused.
     pub fn render_with_request<'a>(
         &self,
         template: &StringTemplate,
         data: &'a Json,
         request: &RequestContext<'a>,
     ) -> Result<String, Error> {
-        self.render_template(template, data, &[], request)
+        self.render_template(template, data, &[], Some(request))
     }
 
     /// Renders a template source with a JSON object as its data and the default options.
@@ -252,13 +254,20 @@ impl<L: Loader> StringBlade<L> {
         template: &StringTemplate,
         data: &'a Json,
         markup: Markup<'a>,
-        request: &RequestContext<'a>,
+        request: Option<&RequestContext<'a>>,
     ) -> Result<String, Error> {
         let (plan, label) = self.string_plan(template)?;
+        if let Some(request) = request {
+            request::check(request, self.limits.request_bytes())
+                .map_err(|error| error.with_label(label.clone()))?;
+        }
         let map = self
             .prepare(data, markup)
             .map_err(|error| error.with_label(label.clone()))?;
-        self.render_plan(plan, label, map, request)
+        match request {
+            Some(request) => self.render_plan(plan, label, map, request),
+            None => self.render_plan(plan, label, map, &RequestContext::default()),
+        }
     }
 
     /// The plan of a string template, after the checks that read nothing but its length.
@@ -308,7 +317,7 @@ impl<L: Loader> StringBlade<L> {
     ) -> Result<String, Error> {
         let touch = plan.touch_after_render;
         let now = plan.now;
-        let current = Current::push(plan);
+        let current = Current::push(plan, self.limits.included_view_bytes());
         let rendered = self.env.render_layers(ROOT, [data], request, None);
         let generation = current.generation();
         drop(current);

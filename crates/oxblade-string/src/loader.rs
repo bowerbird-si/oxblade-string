@@ -23,6 +23,8 @@ use crate::{
 /// The view name of a string template. It appears in diagnostics: `at <string>:3:9`.
 pub(crate) const ROOT: &str = "<string>";
 
+pub(crate) const INCLUDED_VIEW_LIMIT: &str = "included view exceeds the source size limit";
+
 /// The loader of an engine: the template being rendered first, then the application's loader.
 ///
 /// It is named only in the closure of [`crate::StringBladeBuilder::extend`].
@@ -46,6 +48,7 @@ pub(crate) struct Record {
     /// Its key and reuse rule.
     pub(crate) plan: Plan,
     served: bool,
+    included_view_bytes: usize,
     /// The generation of the cache entry this render reused or stored.
     pub(crate) generation: Option<u64>,
 }
@@ -68,7 +71,7 @@ pub(crate) struct Current {
 
 impl Current {
     /// Registers the plan's template as the one the engine loads under [`ROOT`].
-    pub(crate) fn push(plan: Plan) -> Self {
+    pub(crate) fn push(plan: Plan, included_view_bytes: usize) -> Self {
         CURRENT.with(|current| {
             let mut records = current.borrow_mut();
             let depth = records.len();
@@ -76,6 +79,7 @@ impl Current {
                 text: Arc::clone(&plan.source),
                 plan,
                 served: false,
+                included_view_bytes,
                 generation: None,
             });
             Self { depth }
@@ -225,7 +229,7 @@ impl Shared {
 impl<L: Loader> Loader for RootLoader<L> {
     fn load(&self, name: &str) -> Result<Source> {
         if name != ROOT {
-            return self.inner.load(name);
+            return check_view(self.inner.load(name)?);
         }
         CURRENT.with(|current| {
             let mut records = current.borrow_mut();
@@ -245,7 +249,7 @@ impl<L: Loader> Loader for RootLoader<L> {
         if name == ROOT {
             self.load(name)
         } else {
-            self.inner.load_entry(name)
+            check_view(self.inner.load_entry(name)?)
         }
     }
 
@@ -261,7 +265,7 @@ impl<L: Loader> Loader for RootLoader<L> {
         if name == ROOT {
             Err(missing())
         } else {
-            self.inner.load_region_source(name, root_lookup)
+            check_view(self.inner.load_region_source(name, root_lookup)?)
         }
     }
 
@@ -274,7 +278,7 @@ impl<L: Loader> Loader for RootLoader<L> {
         if name == ROOT {
             Err(missing())
         } else {
-            self.inner.load_region_source_bounded(name, root_lookup, budget)
+            check_view(self.inner.load_region_source_bounded(name, root_lookup, budget)?)
         }
     }
 
@@ -293,11 +297,11 @@ impl<L: Loader> Loader for RootLoader<L> {
         if name == ROOT {
             return Ok(None);
         }
-        self.inner.find(name)
+        self.inner.find(name)?.map(check_view).transpose()
     }
 
     fn find_component(&self, name: &str) -> Result<Option<Source>> {
-        self.inner.find_component(name)
+        self.inner.find_component(name)?.map(check_view).transpose()
     }
 
     fn diagnose(&self, error: &Error, sources: &SourceMap) {
@@ -325,6 +329,19 @@ impl<L: Loader> Loader for RootLoader<L> {
             None => compile().map(Arc::new),
         }
     }
+}
+
+fn check_view(source: Source) -> Result<Source> {
+    let oversized = CURRENT.with(|current| {
+        current
+            .borrow()
+            .last()
+            .is_some_and(|record| source.text.len() > record.included_view_bytes)
+    });
+    if oversized {
+        return Err(Error::new(ErrorKind::Limit, INCLUDED_VIEW_LIMIT, None));
+    }
+    Ok(source)
 }
 
 fn missing() -> Error {

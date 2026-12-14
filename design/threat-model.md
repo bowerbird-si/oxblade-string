@@ -26,9 +26,9 @@ It hands a Blade template to the oxblade engine and returns the HTML. It has two
 | --- | --- | --- |
 | The template source | Trusted. It is code. | Untrusted. Admitted by the policy before anything runs. |
 | View data | Untrusted values. `{{ }}` escapes them; a field is markup only when declared, or through the constructs below. | Untrusted values. Always HTML-escaped. |
-| Views behind the loader | The application's files. | None: no loader. |
+| Views behind the loader | The application's files. Source bytes are capped before parsing. | None: no loader. |
 | A model field | Trusted. It is a template. | Untrusted, if the application renders it here. |
-| The request passed with `render_with_request` | The application's values. Not measured, and not bounded here. | None: no request. |
+| The request passed with `render_with_request` | The application's values. Their measured payload and nesting are capped before rendering. | None: no request. |
 
 ## Attackers and controls
 
@@ -38,7 +38,7 @@ Goal: markup injection (cross-site scripting) through a value a template prints.
 
 - `{{ value }}` escapes HTML, including existing entities (double encoding, as PHP's `e()`).
 - A raw echo (`{!! value !!}`) of plain JSON data is a render error, except for null, which
-  prints nothing. PHP prints any string raw.
+  prints nothing.
 - `render_with_markup` prints a declared field as it is, through `{{ }}`, `{{{ }}}` and a raw
   echo. The application sanitizes it first when its origin is not trusted.
 - These print without escaping on `StringBlade`: a declared field, `@lang` and `@choice` (the
@@ -49,17 +49,15 @@ Goal: markup injection (cross-site scripting) through a value a template prints.
 - On `RestrictedBlade` a raw echo is refused and every echo escapes. The `restricted` fuzz
   target holds the same canary.
 - Data is JSON only. It cannot carry a callable or an object with methods into the template.
-- An integer in the data above the signed 64-bit range is refused on both engines: oxblade
-  prints such a number through a float, which changes its last digits
-  ([bowerbird-si/oxblade#178](https://github.com/bowerbird-si/oxblade/issues/178)).
+- `StringBlade` accepts signed and unsigned 64-bit integers. `RestrictedBlade` validates numbers
+  against its policy's signed 64-bit integer range during preflight.
 
 ### 2. Someone who controls the template
 
 - On `StringBlade` the template is code, as in both PHP packages. The documentation says so at
   every introduction of the engine. What limits such an author anyway:
   - No PHP. `@php` and `<?php` are compile errors in oxblade.
-  - No files are written. PHP's packages write compiled files under `storage`; a template
-    cannot name or reach a path here.
+  - Compiled programs stay in memory. Views are resolved by the application's loader.
   - Only what the application registered is callable, plus oxblade's built-ins. The engine
     does not inherit the application's other services.
   - Includes and layouts resolve through the loader and nothing else.
@@ -81,7 +79,9 @@ Goal: denial of service. Every render is bounded before and during execution.
 | Template source | 256 KiB | Before anything is copied, hashed or parsed (`ErrorKind::Limit`). |
 | Data, as JSON | 256 KiB | Before anything reads the data recursively, with a writer that stops at the limit. |
 | Data nesting | 64 levels | By a walk that does not recurse, before serialization. |
-| Output | 1 MiB | By the engine, per render. |
+| Request facts | 256 KiB and 64 levels | Before rendering, with early byte and depth checks on borrowed values. |
+| Source of each included view | 256 KiB | After loader lookup, before parsing or compilation. |
+| Output | 1 MiB | By the engine, across the root and all nested views. |
 | Loop iterations | 20 000 | By the engine. |
 | Items in a collection during a render | 100 000 | By the engine, while a render runs. The number of entries in the data is not checked on its own. |
 | View depth | 64 | By the engine. |
@@ -111,10 +111,12 @@ Goal: denial of service. Every render is bounded before and during execution.
 - The compiled-template cache holds at most 256 entries and 8 MiB of template source with their
   keys, least recently used first. A template over the byte limit is compiled on every render
   and not kept. oxblade keeps one further program per view name.
-- Views the template includes come from the application's loader and are not under the
-  template size limit. Their number is the number of views the loader can name.
-- The request passed with `render_with_request` is not under the data limit and nothing else
-  bounds it. The application passes what the template needs.
+- The include cap covers source returned by the application's loader. Reads and allocations
+  inside that loader are the application's responsibility. Included output draws from the
+  same engine budget as root output.
+- The request check counts strings and keys by their UTF-8 bytes and charges for each value or
+  ability, including empty entries. It walks at most 64 layers and stops at the byte cap.
+  Opaque values are refused. Application code controls attachments and external budgets.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
 defaults on `StringBlade`:
@@ -135,15 +137,13 @@ defaults on `StringBlade`:
 On `RestrictedBlade`, inside its ceilings: a three-deep loop over 4096 items was stopped in
 0.2 milliseconds, and a template at the size limit made of echoes in 0.4 milliseconds.
 
-The limits are a documented difference from PHP, which has none.
-
 ### 4. Someone who controls the cache key
 
 Goal: make the engine render another template, or grow its memory.
 
 - A key is reused only for the same content: the digest covers the template as given and as
-  the engine prepared it (decision 7). PHP serves the old template under a reused key until it
-  expires; this crate never does.
+  the engine prepared it (decision 7). Reuse also requires matching compilation settings and
+  the span file ID.
 - Keys derived from PHP's recipes use MD5, to reproduce PHP's strings. MD5 is not used for
   anything that needs a secure hash; a collision cannot make the engine render another
   template, because the content digest is checked.
@@ -152,7 +152,16 @@ Goal: make the engine render another template, or grow its memory.
   before any key is derived from it.
 - A render takes the program it uses under the cache's lock with the checks that admit it, and
   refreshes only the entry it rendered. A refresh never moves an entry's time backwards.
-- A model field that is missing is an error, not an empty render.
+- A missing model field is an error.
+- The restricted cache is local to the fixed policy of each engine and compares exact source
+  bytes after checking the 64 KiB source cap. It holds eight entries. Each uses oxblade's
+  single slot with a 2 MiB retained program cap; the wrapper also holds up to 64 KiB of key text
+  per entry. A miss can evict the least recently used entry without active callers. A miss
+  when every entry is active returns a typed limit error.
+- The restricted cache lock never covers compilation or evaluation. Each active slot
+  serializes calls to its own policy environment. A separate bounded policy environment
+  checks cold sources without populating the cache. Oxblade validates every render's data
+  under its policy, including hits.
 
 ## Fuzz targets
 

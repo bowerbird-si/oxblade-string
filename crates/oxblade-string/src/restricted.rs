@@ -1,12 +1,25 @@
 //! Templates from authors you do not trust, under oxblade's restricted policy.
 
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex, PoisonError},
+};
+
 use oxblade::engine::{EnvironmentBuilder, RestrictedEnvironment, RestrictedPolicy};
 use serde_json::Value as Json;
 
-use crate::{DbTemplate, StringTemplate, data, error::Error};
+use crate::{DbTemplate, ErrorKind, LimitKind, StringTemplate, error::Error};
 
 /// The field [`RestrictedBlade::render_db`] renders. PHP: `model_default_field`.
 const DEFAULT_FIELD: &str = "content";
+
+const MAX_SOURCE_BYTES: usize = 64 * 1024;
+const CACHE_ENTRIES: usize = 8;
+
+struct Entry {
+    source: Box<str>,
+    env: Arc<Mutex<RestrictedEnvironment>>,
+}
 
 /// Renders Blade templates from authors you do not trust.
 ///
@@ -38,10 +51,12 @@ const DEFAULT_FIELD: &str = "content";
 /// author chooses the context each echo sits in. Escape or isolate the output when hostile
 /// authors write content that other users see.
 ///
-/// The policy fixes its own ceilings, and this crate adds none: a template of at most
-/// 64 KiB, data at most 32 levels deep with at most 4096 entries in one container and
-/// 16 384 values in all. Cache keys and reuse times have no effect: oxblade keeps one
-/// admitted program per restricted engine.
+/// The policy admits a source of at most 64 KiB and data at most 32 levels deep with
+/// at most 4096 entries in one container and 16 384 values in all. The engine keeps
+/// up to eight admitted programs under the exact source bytes and this engine's fixed
+/// compile policy. It evicts the least recently used entry that has no active callers.
+/// Renders of the same source share its slot. A new source receives a limit error
+/// when all slots are in use.
 ///
 /// ```
 /// use oxblade_string::RestrictedBlade;
@@ -56,7 +71,9 @@ const DEFAULT_FIELD: &str = "content";
 /// assert!(blade.render_str("{!! name !!}", &serde_json::json!({ "name": "x" })).is_err());
 /// ```
 pub struct RestrictedBlade {
-    env: RestrictedEnvironment,
+    policy: RestrictedPolicy,
+    entries: Mutex<VecDeque<Entry>>,
+    checker: Mutex<RestrictedEnvironment>,
 }
 
 impl Default for RestrictedBlade {
@@ -69,15 +86,25 @@ impl RestrictedBlade {
     /// A restricted engine under oxblade's restricted policy v1, with no registrations.
     #[must_use]
     pub fn new() -> Self {
+        let policy = RestrictedPolicy::v1();
         Self {
-            env: EnvironmentBuilder::restricted(RestrictedPolicy::v1()).build(),
+            policy,
+            entries: Mutex::new(VecDeque::with_capacity(CACHE_ENTRIES)),
+            checker: Mutex::new(EnvironmentBuilder::restricted(policy).build()),
         }
     }
 
     /// Checks a template without rendering it. Fails on the first construct the policy
     /// refuses, with its line and column.
     pub fn check_str(&self, template: &str) -> Result<(), Error> {
-        self.env.check_str(template).map_err(Error::from)
+        Self::check_source_size(template)?;
+        let env = self.entry(template, false)?;
+        env.as_deref()
+            .unwrap_or(&self.checker)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check_str(template)
+            .map_err(Error::from)
     }
 
     /// Renders a template with a JSON object as its data.
@@ -106,14 +133,67 @@ impl RestrictedBlade {
 
     fn render_source(&self, source: &str, data: &Json) -> Result<String, Error> {
         let Some(fields) = data.as_object() else {
-            return Err(Error::new(crate::error::ErrorKind::InvalidData(
+            return Err(Error::new(ErrorKind::InvalidData(
                 "view data must be a JSON object".to_owned(),
             )));
         };
-        // The policy checks the data for size. A number the engine prints wrongly is
-        // refused here, as on the other engine.
-        data::check_numbers(data)?;
-        self.env.render_str(source, fields).map_err(Error::from)
+        Self::check_source_size(source)?;
+        let Some(env) = self.entry(source, true)? else {
+            return Err(Error::new(ErrorKind::Limit(LimitKind::Render)));
+        };
+        env.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .render_str(source, fields)
+            .map_err(|error| {
+                // The policy bounds and validates numbers along with the rest of the
+                // input. Preserve the crate's public error classification.
+                if error.message.starts_with("restricted.number-out-of-range") {
+                    Error::new(ErrorKind::InvalidData(error.to_string()))
+                } else {
+                    Error::from(error)
+                }
+            })
+    }
+
+    fn check_source_size(source: &str) -> Result<(), Error> {
+        if source.len() > MAX_SOURCE_BYTES {
+            return Err(Error::new(ErrorKind::Limit(LimitKind::TemplateBytes)));
+        }
+        Ok(())
+    }
+
+    fn entry(&self, source: &str, insert: bool) -> Result<Option<Arc<Mutex<RestrictedEnvironment>>>, Error> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(index) = entries.iter().position(|entry| entry.source.as_ref() == source)
+            && let Some(entry) = entries.remove(index)
+        {
+            let env = Arc::clone(&entry.env);
+            entries.push_back(entry);
+            return Ok(Some(env));
+        }
+        if !insert {
+            return Ok(None);
+        }
+        let evicted = if entries.len() == CACHE_ENTRIES {
+            let Some(index) = entries
+                .iter()
+                .position(|entry| Arc::strong_count(&entry.env) == 1)
+            else {
+                return Err(Error::new(ErrorKind::Limit(LimitKind::Render)));
+            };
+            entries.remove(index)
+        } else {
+            None
+        };
+        let env = Arc::new(Mutex::new(EnvironmentBuilder::restricted(self.policy).build()));
+        entries.push_back(Entry {
+            source: source.into(),
+            env: Arc::clone(&env),
+        });
+        // Neither the compiler nor program teardown runs under the cache lock.
+        drop(entries);
+        drop(evicted);
+        Ok(Some(env))
     }
 }
 
@@ -121,6 +201,97 @@ impl RestrictedBlade {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn exact_sources_reuse_their_slots_and_engines_keep_separate_caches() {
+        let blade = RestrictedBlade::new();
+        let other = RestrictedBlade::new();
+        let first = StringTemplate::new("one {{ x }}").with_cache_key("shared");
+        let second = StringTemplate::new("two {{ x }}").with_cache_key("shared");
+        let data = json!({"x": 1});
+
+        assert_eq!(blade.render(&first, &data).unwrap(), "one 1");
+        let first_slot = blade.entry(first.source(), false).unwrap().unwrap();
+        assert_eq!(blade.render(&second, &data).unwrap(), "two 1");
+        assert_eq!(
+            blade.render_str(first.source(), &json!({"x": 2})).unwrap(),
+            "one 2"
+        );
+        assert!(Arc::ptr_eq(
+            &first_slot,
+            &blade.entry(first.source(), false).unwrap().unwrap(),
+        ));
+        assert!(!Arc::ptr_eq(
+            &first_slot,
+            &blade.entry(second.source(), false).unwrap().unwrap(),
+        ));
+        assert!(other.entry(first.source(), false).unwrap().is_none());
+        assert_eq!(other.render(&first, &data).unwrap(), "one 1");
+        assert!(!Arc::ptr_eq(
+            &first_slot,
+            &other.entry(first.source(), false).unwrap().unwrap(),
+        ));
+
+        let wide = json!({"x": vec![Json::Null; 4097]});
+        assert!(blade.render(&first, &wide).unwrap_err().is_limit());
+    }
+
+    #[test]
+    fn eviction_respects_recency_and_leaves_in_use_slots_pinned() {
+        let blade = RestrictedBlade::new();
+        let data = json!({});
+        for i in 0..CACHE_ENTRIES {
+            blade.render_str(&i.to_string(), &data).unwrap();
+        }
+        let pinned = blade.entry("0", false).unwrap().unwrap();
+        blade.render_str("1", &data).unwrap();
+        blade.check_str("checked only").unwrap();
+        assert!(blade.entry("checked only", false).unwrap().is_none());
+        blade.render_str("new", &data).unwrap();
+        assert!(blade.entry("2", false).unwrap().is_none());
+        assert_eq!(blade.entries.lock().unwrap().len(), CACHE_ENTRIES);
+        assert!(Arc::ptr_eq(&pinned, &blade.entry("0", false).unwrap().unwrap()));
+
+        let in_use: Vec<_> = (0..CACHE_ENTRIES)
+            .filter(|&i| i != 2)
+            .map(|i| blade.entry(&i.to_string(), false).unwrap().unwrap())
+            .chain(std::iter::once(blade.entry("new", false).unwrap().unwrap()))
+            .collect();
+        assert!(blade.render_str("too busy", &data).unwrap_err().is_limit());
+        drop(in_use);
+        assert_eq!(blade.render_str("too busy", &data).unwrap(), "too busy");
+    }
+
+    #[test]
+    fn concurrent_renders_of_warm_and_cold_sources_use_their_own_data() {
+        use std::{sync::Barrier, thread};
+
+        let blade = RestrictedBlade::new();
+        let barrier = Barrier::new(8);
+        thread::scope(|scope| {
+            let jobs: Vec<_> = (0..8)
+                .map(|i| {
+                    let blade = &blade;
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        for source in ["{{ x }}", "[{{ x }}]"] {
+                            let expected = if source.starts_with('[') {
+                                format!("[{i}]")
+                            } else {
+                                i.to_string()
+                            };
+                            assert_eq!(blade.render_str(source, &json!({"x": i})).unwrap(), expected);
+                        }
+                    })
+                })
+                .collect();
+            for job in jobs {
+                job.join().unwrap();
+            }
+        });
+        assert_eq!(blade.entries.lock().unwrap().len(), 2);
+    }
 
     #[test]
     fn the_language_renders_and_escapes() {

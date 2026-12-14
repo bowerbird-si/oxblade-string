@@ -4,18 +4,21 @@ use std::fmt;
 
 /// Which limit was exceeded.
 ///
-/// `TemplateBytes`, `DataBytes` and `DataDepth` are checked before a template is parsed.
 /// `Render` is one of the engine's budgets: output bytes, loop iterations, collection
 /// expansion, view depth or evaluation work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LimitKind {
-    /// The template source is larger than [`crate::Limits::template_bytes`].
+    /// The source is larger than the engine's template cap.
     TemplateBytes,
     /// The data serializes to more than [`crate::Limits::data_bytes`].
     DataBytes,
     /// The data nests deeper than 64 levels.
     DataDepth,
+    /// Request facts exceed the byte cap or nest deeper than 64 levels.
+    RequestBytes,
+    /// An included view source is larger than [`crate::Limits::included_view_bytes`].
+    IncludedViewBytes,
     /// The render exceeded an engine budget.
     Render,
 }
@@ -124,6 +127,8 @@ impl Error {
                 LimitKind::TemplateBytes => "the template is larger than the template size limit".into(),
                 LimitKind::DataBytes => "the data is larger than the data size limit".into(),
                 LimitKind::DataDepth => "the data nests deeper than 64 levels".into(),
+                LimitKind::RequestBytes => "the request exceeds the byte or nesting limit".into(),
+                LimitKind::IncludedViewBytes => "an included view exceeds the source size limit".into(),
                 LimitKind::Render => "the render exceeded an engine limit".into(),
             },
             ErrorKind::Compile(error) | ErrorKind::Load(error) | ErrorKind::Render(error) => {
@@ -160,6 +165,11 @@ impl std::error::Error for Error {
 impl From<oxblade::error::Error> for Error {
     fn from(error: oxblade::error::Error) -> Self {
         Self::new(match error.kind {
+            oxblade::error::ErrorKind::Limit
+                if error.message.split(" at ").next() == Some(crate::loader::INCLUDED_VIEW_LIMIT) =>
+            {
+                ErrorKind::Limit(LimitKind::IncludedViewBytes)
+            }
             oxblade::error::ErrorKind::Limit => ErrorKind::Limit(LimitKind::Render),
             oxblade::error::ErrorKind::Load => ErrorKind::Load(Box::new(error)),
             oxblade::error::ErrorKind::Render | oxblade::error::ErrorKind::DebugAbort => {

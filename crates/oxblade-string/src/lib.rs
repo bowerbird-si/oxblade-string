@@ -65,6 +65,7 @@ mod engine;
 pub mod error;
 mod limits;
 pub mod loader;
+mod request;
 mod restricted;
 mod template;
 

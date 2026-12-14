@@ -1,9 +1,9 @@
 tagline = "Blade templates from strings and model fields with oxblade 0.6, with a restricted engine for untrusted authors"
-lead = "A Rust port of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler`, tested against 157 fixtures that PHP itself generates. `StringBlade` renders a template you trust from a string or a model field, with PHP's cache keys and reuse rules, a bounded cache and limits on every render. `RestrictedBlade` renders a template from an author you do not trust as a small, fixed language over the data it is given."
-install = "cargo add oxblade-string@0.2"
+lead = "An independent Rust implementation of `wpb/string-blade-compiler` and `flynsarmy/db-blade-compiler` behavior, tested against PHP-generated fixtures. `StringBlade` renders a template you trust from a string or a model field, with PHP's cache keys and reuse rules, a bounded cache and limits on every render. `RestrictedBlade` renders a template from an author you do not trust as a small, fixed language over the data it is given."
+install = "cargo add oxblade-string@0.3"
 
 [[feature]]
-title = "What the PHP packages give"
+title = "String and model templates"
 text = "A string template includes the application's views, extends layouts, and uses the directives, conditions, components and helpers registered on the engine. Cache keys are PHP's: `md5` of the template, the key you give, or the database package's recipe."
 
 [[feature]]
@@ -11,12 +11,12 @@ title = "A restricted engine for untrusted templates"
 text = "`RestrictedBlade` runs a template under oxblade's restricted policy: escaped echoes, conditions and loops over the data, and nothing else. Raw echoes, `@php`, every function call, includes and components are refused before anything runs."
 
 [[feature]]
-title = "One checked cache"
-text = "A key is reused only for the same content, so an edited template is seen at once where PHP serves the old one until its reuse time ends. Compiles run one at a time per engine, and the cache is bounded in entries and bytes."
+title = "Bounded caches"
+text = "An edited template is seen at once. StringBlade checks content and compile settings for each cache key. RestrictedBlade keeps up to eight programs by exact template source."
 
 [[feature]]
 title = "Limits on every render"
-text = "A template is at most 256 KiB, its data 256 KiB and 64 levels deep, and a render writes at most 1 MiB, loops 20 000 times and does 2^27 units of evaluation work."
+text = "StringBlade caps template source, each included view source, view data and request facts at 256 KiB each by default. A render has a 1 MiB output budget, including nested views."
 
 [[feature]]
 title = "Markup only by declaration"

@@ -82,19 +82,15 @@ compiled file on every render either way.
 
 ## Errors
 
-- A field the model does not have is `ErrorKind::MissingField`. PHP renders an empty string and
-  notes a deprecation.
+- A model without the requested string field returns `ErrorKind::MissingField`.
 - A field longer than the template size limit is `ErrorKind::Limit(TemplateBytes)`.
 
 Both name the template by its key, as `db:` followed by PHP's key.
 
 ## Differences from PHP
 
-- `@include` and `@extends` resolve through the engine's loader. PHP fails with
-  `Undefined variable $__env`: it evaluates a database template without a view factory.
-- PHP reads the model's `id` through Eloquent, which casts an auto-incrementing model's key to
-  an integer, so `"A-2.0"` becomes `0` in the key. Here the key uses what `DbTemplate::id`
-  returns, unchanged.
+- `@include` and `@extends` resolve through the engine's loader.
+- The cache key uses the value returned by `DbTemplate::id`.
 - The key lower-cases ASCII letters only, as PHP's `strtolower` does.
 - `with()`, `ArrayAccess`, `nest()` and `render($callback)` belong to PHP's view object. Pass
   the data as the argument, render a nested view first, and wrap the returned string.

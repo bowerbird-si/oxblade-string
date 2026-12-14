@@ -78,7 +78,7 @@ impl StringBladeConfig {
         self.cache_timeout
     }
 
-    /// The resource limits of the engine. PHP has none.
+    /// The resource limits of the engine.
     #[must_use]
     pub const fn limits(&self) -> &Limits {
         &self.limits

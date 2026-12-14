@@ -4,21 +4,20 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxblade-string/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxblade-string/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/oxblade-string?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/oxblade-string) [![docs.rs](https://img.shields.io/docsrs/oxblade-string?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/oxblade-string) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20165%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
-Rust port of [`wpb/string-blade-compiler`](https://github.com/TerrePorter/StringBladeCompiler): render Blade templates held in strings, and in model fields as [`flynsarmy/db-blade-compiler`](https://github.com/Flynsarmy/laravel-db-blade-compiler) does, with the [oxblade](https://github.com/bowerbird-si/oxblade) engine.
+Rust port of [`wpb/string-blade-compiler`](https://github.com/TerrePorter/StringBladeCompiler): render Blade templates from strings and model fields with [oxblade](https://github.com/bowerbird-si/oxblade). Model field rendering follows [`flynsarmy/db-blade-compiler`](https://github.com/Flynsarmy/laravel-db-blade-compiler).
 
-It has two engines. `StringBlade` renders templates you trust, with what the PHP packages give.
+`StringBlade` renders trusted templates with application-registered helpers and views.
 `RestrictedBlade` renders templates from authors you do not trust, as a small, fixed language
 over the data they are given.
 
-**A template on `StringBlade` is code.** Both PHP packages compile a template and run it, and
-so does it: render only templates you trust there. See [Security](docs/security.md).
+**A template on `StringBlade` is code.** Render only templates you trust. See [Security](docs/security.md).
 
 ## Quick start
 
 ```toml
 [dependencies]
 oxblade = "0.6"
-oxblade-string = "0.2"
+oxblade-string = "0.3"
 serde_json = "1"
 ```
 
@@ -132,14 +131,12 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
 **Markup and data**
 
 - A raw echo (`{!! … !!}`) prints a field the application declared with
-  `render_with_markup`, and fails on plain JSON data except null, which prints nothing. PHP
-  prints any string raw.
+  `render_with_markup`. A raw echo of plain JSON data is a render error except for null, which prints nothing.
 - `@lang` and `@choice` print the translation as markup, as Laravel's directives do, and a
   missing translation is the key itself. Do not pass data a user wrote to them.
 - Data is one JSON object. PHP's `$mergeData`, the factory's shared data and a `Renderable` in
   the data have no equivalent: merge, add or render them before the call, or declare markup.
-- An integer in the data above the signed 64-bit range is refused. PHP prints it as a float in
-  scientific notation; oxblade would print it through a float with other digits.
+- `StringBlade` prints signed and unsigned 64-bit integers exactly. `RestrictedBlade` accepts signed 64-bit integers.
 - `with()`, `withFoo()`, `withErrors()`, `renderSections()`, `ArrayAccess`, `getData()` and
   magic methods belong to PHP's view object. The engine returns a string and takes the data as
   an argument. The same holds for the database view's `with()`, `ArrayAccess`, `nest()` and
@@ -147,8 +144,7 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
 
 **The compiled template**
 
-- An edited template is seen at once, under any key. PHP keeps rendering the old template under
-  a reused `cache_key` until its TTL ends.
+- An edited template is seen at once, under any key.
 - Nothing is written to disk. PHP's compiled files, their `sha1(key).php` names, the compiled
   source (`compile()`, `compileString()`), the `PATH` comment, `setViewData()`, the
   delete-after-render flag and the database package's `storage/app/db-blade-compiler/views`
@@ -160,23 +156,18 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
   delimiters are fixed.
 - `StringView::is_timestamp()` is a date check unrelated to rendering. It is not ported.
 - A template is a string here. PHP also accepts a null template, with a name of its own.
-- PHP's `getCompiledPath()` draws a random key when it is called on view data that has none.
-  One content key serves both here.
+- A template without an explicit key uses the content-derived key.
 
 **The engine and the provider**
 
 - The engine keeps its own registrations: helpers, directives, conditions and components
-  registered on it, and oxblade's built-ins. PHP's option to copy the file compiler's
-  directives to the string compiler (`STRING_BLADE_AUTOLOAD`) throws at boot on Laravel 13.45
-  when the packages are booted in the order the fixtures boot them; here a directive is
-  registered on the engine once.
+  registered on it, and oxblade's built-ins. Register custom directives once on the engine.
 - Creators and composers match the reserved name `<string>`, under which every string template
   is rendered. PHP matches `md5` of the template.
 - The provider registers the engine as a service; there is no `StringBlade` or `DbView` facade
   and nothing is discovered automatically. It does not replace the framework's view factory,
   file compiler or engine resolver, and it is never deferred (`provides()`).
-- `STRING_BLADE_CACHE_TIMEOUT` is read as whole seconds, and an unreadable value gives the
-  default. PHP passes `env()` through: null becomes zero, and other values stay.
+- `STRING_BLADE_CACHE_TIMEOUT` is read as whole seconds. An unreadable value gives the default.
 - The file compiler's force-recompile switch belongs to the application's own view engine.
   `StringBlade::set_force_recompile` covers string templates.
 
@@ -184,20 +175,19 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
 
 - The field is an argument of the render. PHP writes the field name on the model
   (`model_property`); the engine never writes on the model.
-- A missing field, or one that is not a string, is an error. PHP renders an empty string and
-  notes a deprecation, or throws a `TypeError`.
-- `@include` and `@extends` work through the loader. PHP fails with `Undefined variable $__env`.
-- PHP reads the model's `id` through Eloquent, which casts an auto-incrementing model's key to
-  an integer. The engine takes the key `DbTemplate::id` returns, unchanged.
+- A missing string field gives `ErrorKind::MissingField`.
+- `@include` and `@extends` resolve through the engine's loader.
+- The cache key uses the value returned by `DbTemplate::id`.
 - With the cache switch on, a database template's compiled form is reused while its content is
   the same and the row was not updated since. In PHP the switch changes only `isExpired()`:
   `DbView` rewrites its file on every render either way.
 
 **Limits**
 
-PHP has no limits. Here a template is at most 256 KiB, its data 256 KiB and 64 levels deep,
-and a render writes at most 1 MiB, loops 20 000 times and does 2^27 units of evaluation work.
-See [Security](docs/security.md).
+By default, `StringBlade` caps the template, each included view source, view data and request facts
+at 256 KiB each. Each render has a 1 MiB output budget that includes nested views.
+`RestrictedBlade` caches up to eight programs by exact source under its fixed policy.
+See [Security](docs/security.md) and [Caching](docs/caching.md).
 
 ## Installation and configuration
 
@@ -222,7 +212,7 @@ In a Laravel for Rust application, add the provider with the `laravel` feature. 
 `STRING_BLADE_CACHE_TIMEOUT` and registers one engine over `resources/views`:
 
 ```toml
-oxblade-string = { version = "0.2", features = ["laravel"] }
+oxblade-string = { version = "0.3", features = ["laravel"] }
 ```
 
 ```rust
@@ -246,7 +236,7 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 The engine is `oxblade` 0.6.
 
 <!-- kit:counts -->
-98 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+107 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

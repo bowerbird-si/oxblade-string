@@ -5,7 +5,7 @@ Install oxblade-string and oxblade, build a reusable `StringBlade` engine and re
 ## Install
 
 ```shell
-cargo add oxblade-string
+cargo add oxblade-string@0.3
 cargo add oxblade@0.6
 cargo add serde_json
 ```
@@ -142,7 +142,8 @@ assert_eq!(html, "Hello &lt;Ada&gt;, you have 3 items.");
 assert!(blade.render_str("{!! name !!}", &json!({ "name": "x" })).is_err());
 ```
 
-[Security](security.md) lists the language and what the policy refuses.
+Reuse one engine to keep up to eight compiled programs by exact source.
+[Security](security.md) lists the language and what the policy refuses. [Caching](caching.md#restricted-templates) explains reuse.
 
 ## Errors
 

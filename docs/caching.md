@@ -14,11 +14,9 @@ How oxblade-string caches compiled templates in memory, derives PHP-compatible c
 
 ## One entry per key, checked by content
 
-PHP keeps one compiled file per key and never compares content: a reused key with a changed
-template renders the old template until its reuse time ends. Here an entry stores a digest of
-the template as it was given and as the engine prepared it, with its source hooks and template
-directives applied. A render reuses the entry only when both are the same. An edited template
-is therefore seen at once under any key.
+An entry stores a digest of the original source and the source after hooks and template
+directives. Reuse requires matching source, compile settings and span file ID. An edited
+template is seen at once under any key.
 
 ## When a string template is compiled again
 
@@ -82,7 +80,7 @@ database entry keeps its previous timestamp. A later render can compile once mor
 database row was updated in the meantime. Rendered bytes are the same.
 
 In PHP the setting changes only what `isExpired()` reports. `DbView` rewrites its compiled file
-on every render either way, so PHP's output is the same with the switch on or off.
+on every render either way.
 
 ## Size
 
@@ -98,3 +96,15 @@ the process. Included views, and the steps before that final compilation, are no
 so concurrent renders can multiply that part of the work.
 A render takes the program it uses together with the checks that admit it, under the cache's
 lock, so another render replacing the key's entry in between cannot change what it renders.
+
+## Restricted templates
+
+Each `RestrictedBlade` keeps up to eight programs under exact source bytes and the engine's
+fixed compile policy. String and model renders of the same source share a slot. Cache keys,
+reference keys and expiration times on `StringTemplate` apply to `StringBlade`.
+
+An entry holds at most 64 KiB of key text and oxblade retains at most 2 MiB of compiled state
+per entry. A miss evicts the least recently used entry without active callers. If every
+entry is in use, a new source returns `ErrorKind::Limit(LimitKind::Render)`. Concurrent renders
+of the same source share one slot and run in turn. Every call validates its own data.
+`check_str` can reuse an existing entry and leaves the cache size alone on a miss.

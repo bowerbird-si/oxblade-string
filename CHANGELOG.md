@@ -6,6 +6,48 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+Supports `oxblade` 0.6 and `laravel-rust` 0.3 with the optional `laravel` feature.
+
+### Added
+
+- `RestrictedBlade` reuses up to eight admitted programs by exact source and its fixed
+  compile policy. It evicts the least recently used entry without active callers, and checks
+  the supplied data on every render.
+- `Limits::with_request_bytes` and `Limits::with_included_view_bytes` configure independent
+  caps. Both default to 256 KiB. Nested views share the existing 1 MiB output budget.
+
+### Changed
+
+- **Breaking:** `render_with_request` rejects oversized request facts and facts nested over 64
+  levels. Pass plain values or borrowed JSON in place of application engine objects.
+- **Breaking:** Includes, layouts and anonymous components with oversized view source return
+  `ErrorKind::Limit(LimitKind::IncludedViewBytes)` before parsing.
+- Updated the package kit to 0.3.21.
+
+### Migration from 0.2
+
+In `Cargo.toml`, update `oxblade-string = "0.2"` to `oxblade-string = "0.3"`.
+Existing engine setup uses the new defaults:
+
+```rust
+let blade = StringBlade::builder(loader).build()?;
+```
+
+If your application intentionally passes larger requests or views, set the byte caps when
+building the engine:
+
+```rust
+let limits = Limits::default()
+    .with_request_bytes(512 * 1024)?
+    .with_included_view_bytes(512 * 1024)?;
+let blade = StringBlade::builder(loader).limits(limits).build()?;
+```
+
+Rendering in-memory sources through Laravel's application engine awaits upstream
+`laravel-rust` support. The provider registers `StringBlade` for in-memory rendering.
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

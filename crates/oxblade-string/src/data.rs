@@ -45,38 +45,16 @@ pub(crate) fn prepare<'a>(
 
 /// Refuses integers outside the signed and unsigned 64-bit ranges. A caller's
 /// serde_json arbitrary-precision feature can hold them, but oxblade cannot print them exactly.
-fn check_number(number: &serde_json::Number, allow_unsigned: bool) -> Result<(), Error> {
-    if number.is_i64() || (allow_unsigned && number.is_u64()) || number.is_f64() {
+fn check_number(number: &serde_json::Number) -> Result<(), Error> {
+    if number.is_i64() || number.is_u64() || number.is_f64() {
         return Ok(());
     }
-    let message = if allow_unsigned {
-        "an integer in the data is outside the 64-bit range the engine prints exactly"
-    } else {
-        "an integer in the data is above 9223372036854775807, the largest the engine prints as it is"
-    };
-    Err(Error::new(ErrorKind::InvalidData(message.to_owned())))
+    Err(Error::new(ErrorKind::InvalidData(
+        "an integer in the data is outside the 64-bit range the engine prints exactly".to_owned(),
+    )))
 }
 
 type Values<'a> = Box<dyn Iterator<Item = &'a Json> + 'a>;
-
-/// Refuses, anywhere in the data, a number the engine would not print as it is. The walk
-/// keeps one frame per open container, so its own memory follows the depth of the data and
-/// not its width, and it does not recurse.
-pub(crate) fn check_numbers(data: &Json) -> Result<(), Error> {
-    let mut frames: Vec<Values<'_>> = vec![Box::new(std::iter::once(data))];
-    while let Some(frame) = frames.last_mut() {
-        match frame.next() {
-            None => {
-                frames.pop();
-            }
-            Some(Json::Number(number)) => check_number(number, false)?,
-            Some(Json::Array(items)) => frames.push(Box::new(items.iter())),
-            Some(Json::Object(fields)) => frames.push(Box::new(fields.values())),
-            Some(_) => {}
-        }
-    }
-    Ok(())
-}
 
 /// Refuses data that nests too deep, is too large, or holds a number the engine prints
 /// wrongly.
@@ -123,7 +101,7 @@ fn measure_with_stack(
             return Err(limits.exceeded(LimitKind::DataBytes));
         }
         match value {
-            Json::Number(number) => check_number(number, true)?,
+            Json::Number(number) => check_number(number)?,
             Json::String(text) => {
                 lower = lower.saturating_add(text.len() as u128);
                 if lower > limit {
@@ -284,7 +262,6 @@ mod tests {
     fn unsigned_integers_are_admitted() {
         let edges = serde_json::json!({ "max": u64::MAX, "min": i64::MIN, "f": 1.5 });
         assert!(prepare(&edges, &[], &Limits::default()).is_ok());
-        assert!(check_numbers(&edges).is_err());
     }
 
     #[test]
@@ -306,8 +283,6 @@ mod tests {
         let data: Json = serde_json::from_str(r#"{"n": 18446744073709551616}"#).unwrap();
         let number = data["n"].as_number().unwrap();
         assert!(number.as_u64().is_none() && number.as_i64().is_none());
-        let error = check_numbers(&data).unwrap_err();
-        assert!(matches!(error.kind, ErrorKind::InvalidData(_)));
         let error = prepare(&data, &[], &Limits::default()).unwrap_err();
         assert!(matches!(error.kind, ErrorKind::InvalidData(_)));
     }

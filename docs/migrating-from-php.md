@@ -71,16 +71,11 @@ An `@` right after a word character is literal text, in PHP's Blade as in oxblad
 | `StringView::is_timestamp($value)` | none: a date check unrelated to rendering |
 | `StringBlade` facade, `STRING_BLADE_AUTOLOAD` | resolve `StringBlade<FilesystemLoader>` from the container with the `laravel` feature; register directives on the engine's builder |
 
-Three details differ on purpose or by construction:
+Configure the Rust engine directly for these cases:
 
-- Without a `cache_key`, PHP's compiler derives `md5($template)`, but `getCompiledPath()` called
-  on view data that has no key generates a random key. Here one content key serves both.
-- `STRING_BLADE_AUTOLOAD` makes the string compiler copy the file compiler's directives. On
-  Laravel 13.45, with the packages booted in the order the fixtures boot them, that boot fails;
-  here a directive is registered on the engine once, and a test shows registrations reach both
-  a string and a model field.
-- An enabled `@dd` ends the request in PHP. Here it returns an error that holds the dump; it is
-  on only when an application turns oxblade's debug directives on.
+- Use `StringTemplate::effective_cache_key` to get the content-derived cache key when you leave it unset.
+- Register a custom directive once on the rendering engine. It reaches both strings and model fields.
+- Enable oxblade's debug directives to use `@dd`, which returns an error containing the dump.
 
 ## flynsarmy/db-blade-compiler
 
@@ -117,10 +112,8 @@ See [Laravel](laravel.md).
 cover it, or the reason it differs. The README's "Differences from PHP" groups the reasons.
 
 
-A namespace registered before or after Laravel resolves its view factory can be lost when PHP
-replaces that factory. Supply the namespace through the Rust engine's loader. Register custom
-conditions once on that engine. PHP can render an explicit null source with its own view name.
-Use an empty string source to render empty output in Rust. PHP returns a section map from
-`renderSections()`. Render a layout with `@extends` and `@yield` to get its complete output here.
+Supply namespaces through the Rust engine's loader and register custom conditions on that engine.
+Use an empty string source to render empty output. Render a layout with `@extends` and `@yield`
+to get its complete output.
 For `withErrors()`, put the validation messages in a request context and render with
 `render_with_request`.
