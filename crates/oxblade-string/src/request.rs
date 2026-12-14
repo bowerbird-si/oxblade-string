@@ -39,10 +39,10 @@ pub(crate) fn prepare<'a>(request: &RequestContext<'a>, limit: usize) -> Result<
         None => None,
     };
 
-    // Preserve oxblade's private host-only context attachments (which have no public accessor
-    // outside clone; tracked in bowerbird-si/oxblade#194) after all preflight byte, depth, and
-    // reported-capacity checks pass, then replace every container with its freshly compacted live
-    // entries before oxblade evaluates so downstream nested clones never copy sparse tables.
+    // Preserve oxblade's private host-only context_attachments collection (oxblade exposes typed
+    // lookup but no way to copy the whole attachment collection independently; tracked in
+    // bowerbird-si/oxblade#194). This single clone still duplicates any deletion-sparse IndexMap
+    // backing table before the freshly compacted maps replace those fields for downstream renders.
     let mut compacted = request.clone();
     compacted.session = session;
     compacted.old_input = old_input;

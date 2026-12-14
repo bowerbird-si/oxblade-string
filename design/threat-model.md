@@ -72,14 +72,15 @@ Goal: markup injection (cross-site scripting) through a value a template prints.
 
 ### 3. Someone who can make the application render a large or hostile input
 
-Goal: denial of service. Every render is bounded before and during execution.
+Goal: denial of service. Every render is bounded before and during execution, with the single
+deletion-sparse `IndexMap` clone caveat noted below (`bowerbird-si/oxblade#194`).
 
 | Bound on `StringBlade` | Default | Checked |
 | --- | --- | --- |
 | Template source | 256 KiB | Before anything is copied, hashed or parsed (`ErrorKind::Limit`). |
 | Data, as JSON | 256 KiB | Before anything reads the data recursively, with a writer that stops at the limit. |
 | Data nesting | 64 levels | By a walk that does not recurse, before serialization. |
-| Request facts | 256 KiB and 64 levels | Before rendering, with early byte and depth checks on borrowed values. |
+| Request facts | 256 KiB and 64 levels | Before rendering, with early byte, depth, and `capacity()` checks on borrowed values (see the deletion-sparse `IndexMap` clone caveat below). |
 | Source of each included view | 256 KiB | After loader lookup, before parsing or compilation. |
 | Output | 1 MiB | By the engine, across the root and all nested views. |
 | Loop iterations | 20 000 | By the engine. |
