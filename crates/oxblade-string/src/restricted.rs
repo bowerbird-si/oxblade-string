@@ -54,10 +54,10 @@ struct Entry {
 ///
 /// The policy admits a source of at most 64 KiB and data at most 32 levels deep with
 /// at most 4096 entries in one container and 16 384 values in all. The engine keeps
-/// up to eight admitted programs keyed by optional caller scope (or [`StringTemplate::cache_key`])
-/// and the exact source bytes under this engine's fixed compile policy. It evicts the
-/// least recently used entry that has no active callers. Use [`Self::render_scoped`] or
-/// [`StringTemplate::with_cache_key`] to isolate tenants sharing one engine instance. A new
+/// up to eight admitted programs keyed by optional caller scope and the exact source bytes
+/// under this engine's fixed compile policy. It evicts the least recently used entry that has
+/// no active callers. Use [`Self::render_scoped`] to isolate tenants sharing one engine
+/// instance (`render`, `render_str`, and `render_db` use the unscoped slot namespace). A new
 /// entry receives a limit error when all slots are in use.
 ///
 /// ```

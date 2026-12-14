@@ -848,17 +848,29 @@ fn request_byte_limit_applies_before_render_and_on_cache_hits() -> Result<(), Bo
     assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
     assert!(error.template.is_some());
 
-    // A sparsely populated map with huge backing capacity is also rejected before cloning.
-    let mut sparse = oxblade::value::ValueMap::with_capacity(4096);
-    sparse.insert("k".into(), Value::Int(1));
-    let sparse_request = RequestContext::new().with_session(sparse);
+    // Sparse maps (both over-reserved and deletion-sparse) are compacted to live entries
+    // before oxblade clones the request context, while still rendering their live values.
+    let mut reserved = oxblade::value::ValueMap::with_capacity(4096);
+    reserved.insert("k".into(), Value::string("ok"));
+    let mut deleted = oxblade::value::ValueMap::new();
+    for i in 0..4096 {
+        deleted.insert(format!("old{i}"), Value::Int(i));
+    }
+    for i in 1..4096 {
+        deleted.swap_remove(&format!("old{i}"));
+    }
+    let sparse_request = RequestContext::new()
+        .with_environment("dev")
+        .with_session(reserved)
+        .with_old_input(deleted);
     let sparse_blade = StringBlade::builder(MemoryLoader::new())
-        .limits(Limits::default().with_request_bytes(1024)?)
+        .limits(Limits::default().with_request_bytes(64)?)
         .build()?;
-    let error = sparse_blade
-        .render_with_request(&template, &data, &sparse_request)
-        .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
+    let sparse_template = StringTemplate::new("{{ session('k') }}-{{ old('old0') }}");
+    assert_eq!(
+        sparse_blade.render_with_request(&sparse_template, &data, &sparse_request)?,
+        "ok-0"
+    );
     Ok(())
 }
 

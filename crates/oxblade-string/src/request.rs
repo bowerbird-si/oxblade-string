@@ -1,4 +1,4 @@
-//! Bounded measurement of borrowed request facts before oxblade copies or evaluates them.
+//! Bounded measurement and compaction of borrowed request facts before oxblade clones them.
 
 use oxblade::{
     engine::RequestContext,
@@ -8,33 +8,49 @@ use serde_json::Value as Json;
 
 use crate::{Error, ErrorKind, LimitKind, limits::MAX_DATA_DEPTH};
 
-pub(crate) fn check(request: &RequestContext<'_>, limit: usize) -> Result<(), Error> {
+/// Checks `request` against `limit` and compacts all native maps and lists to their live entries
+/// so downstream cloning cannot copy sparse or tombstone-inflated hash tables.
+pub(crate) fn prepare<'a>(request: &RequestContext<'a>, limit: usize) -> Result<RequestContext<'a>, Error> {
     let mut budget = Bytes(limit);
     budget.charge(request.environment.len())?;
     if let Some(locale) = &request.locale {
         budget.charge(locale.len())?;
     }
-    for fields in [
-        &request.session,
-        &request.old_input,
-        &request.context,
-        &request.errors,
-    ] {
-        budget.fields(fields, 0)?;
-    }
+    let session = budget.fields(&request.session, 0)?;
+    let old_input = budget.fields(&request.old_input, 0)?;
+    let context = budget.fields(&request.context, 0)?;
+    let errors = budget.fields(&request.errors, 0)?;
     budget.charge(request.abilities.len())?;
-    budget.charge_slack(
-        request.abilities.capacity(),
-        request.abilities.len(),
-        std::mem::size_of::<(String, bool)>(),
-    )?;
     for name in request.abilities.keys() {
         budget.charge(name.len())?;
     }
-    if let Some(user) = &request.user {
-        budget.value(user, 0)?;
+    let abilities = request
+        .abilities
+        .iter()
+        .map(|(name, &allowed)| (name.clone(), allowed))
+        .collect();
+    let user = match &request.user {
+        Some(user) => Some(budget.value(user, 0)?),
+        None => None,
+    };
+
+    let mut compacted = RequestContext::new().with_environment(request.environment.clone());
+    if let Some(budget) = &request.budget {
+        compacted = compacted.with_budget(budget.clone());
     }
-    Ok(())
+    if let Some(locale) = &request.locale {
+        compacted = compacted.with_locale(locale.clone());
+    }
+    compacted = compacted
+        .with_session(session)
+        .with_old_input(old_input)
+        .with_context(context)
+        .with_errors(errors)
+        .with_abilities(abilities);
+    if let Some(user) = user {
+        compacted = compacted.with_user(user);
+    }
+    Ok(compacted)
 }
 
 struct Bytes(usize);
@@ -49,17 +65,6 @@ impl Bytes {
         Ok(())
     }
 
-    fn charge_slack(&mut self, capacity: usize, len: usize, entry_bytes: usize) -> Result<(), Error> {
-        // Bound excess backing capacity that oxblade clones alongside live entries,
-        // without penalizing normal small or 2x-grown containers.
-        let allowed = len.saturating_mul(2).max(8);
-        let slack = capacity.saturating_sub(allowed);
-        if slack > 0 {
-            self.charge(slack.saturating_mul(entry_bytes))?;
-        }
-        Ok(())
-    }
-
     fn charge_value(&mut self, depth: usize) -> Result<(), Error> {
         if depth > MAX_DATA_DEPTH {
             return Err(exceeded());
@@ -67,48 +72,62 @@ impl Bytes {
         self.charge(1)
     }
 
-    fn fields(&mut self, fields: &ValueMap<'_>, depth: usize) -> Result<(), Error> {
-        // Every entry costs at least a value tag. Refuse wide or sparsely over-allocated
-        // containers before walking or handing them to oxblade to clone.
+    fn fields<'a>(&mut self, fields: &ValueMap<'a>, depth: usize) -> Result<ValueMap<'a>, Error> {
+        // Every entry costs at least a value tag. Refuse wide containers before walking or allocating.
         if fields.len() > self.0 {
             return Err(exceeded());
         }
-        self.charge_slack(
-            fields.capacity(),
-            fields.len(),
-            std::mem::size_of::<(String, Value<'_>)>(),
-        )?;
+        let mut compacted = ValueMap::with_capacity(fields.len());
         for (key, value) in fields {
             self.charge(key.len())?;
-            self.value(value, depth)?;
+            let compact_value = self.value(value, depth)?;
+            compacted.insert(key.clone(), compact_value);
         }
-        Ok(())
+        Ok(compacted)
     }
 
-    fn value(&mut self, value: &Value<'_>, depth: usize) -> Result<(), Error> {
+    fn value<'a>(&mut self, value: &Value<'a>, depth: usize) -> Result<Value<'a>, Error> {
         // JSON shares the native value tag and depth budget.
         if !matches!(value, Value::Json(_)) {
             self.charge_value(depth)?;
         }
         match value {
-            Value::Null | Value::Bool(_) => Ok(()),
-            Value::Int(_) | Value::Float(_) => self.charge(8),
-            Value::Str(text) | Value::Html(text) => self.charge(text.len()),
-            Value::Map(fields) => self.fields(fields, depth + 1),
+            Value::Null => Ok(Value::Null),
+            Value::Bool(flag) => Ok(Value::Bool(*flag)),
+            Value::Int(number) => {
+                self.charge(8)?;
+                Ok(Value::Int(*number))
+            }
+            Value::Float(number) => {
+                self.charge(8)?;
+                Ok(Value::Float(*number))
+            }
+            Value::Str(text) => {
+                self.charge(text.len())?;
+                Ok(Value::Str(text.clone()))
+            }
+            Value::Html(text) => {
+                self.charge(text.len())?;
+                Ok(Value::Html(text.clone()))
+            }
+            Value::Map(fields) => Ok(Value::Map(self.fields(fields, depth + 1)?)),
             Value::List(items) => {
                 if items.len() > self.0 {
                     return Err(exceeded());
                 }
-                self.charge_slack(items.capacity(), items.len(), std::mem::size_of::<Value<'_>>())?;
+                let mut compacted = Vec::with_capacity(items.len());
                 for item in items {
-                    self.value(item, depth + 1)?;
+                    compacted.push(self.value(item, depth + 1)?);
                 }
-                Ok(())
+                Ok(Value::List(compacted))
             }
             Value::Object(_) => Err(Error::new(ErrorKind::InvalidData(
                 "request facts must use plain values or JSON".to_owned(),
             ))),
-            Value::Json(value) => self.json(value, depth),
+            Value::Json(value) => {
+                self.json(value, depth)?;
+                Ok(Value::Json(value))
+            }
         }
     }
 
@@ -178,10 +197,10 @@ mod tests {
             .with_user(Value::Json(&json))
             .with_abilities([("edit".into(), true)].into_iter().collect());
         let bytes = 5 + 4 + 4 + 12 + 5 + 12 + 5;
-        assert!(check(&request, bytes + 1).is_ok());
-        assert!(check(&request, bytes).is_ok());
+        assert!(prepare(&request, bytes + 1).is_ok());
+        assert!(prepare(&request, bytes).is_ok());
         assert_eq!(
-            check(&request, bytes - 1).unwrap_err().kind,
+            prepare(&request, bytes - 1).unwrap_err().kind,
             ErrorKind::Limit(LimitKind::RequestBytes)
         );
     }
@@ -193,11 +212,54 @@ mod tests {
             json = Json::Array(vec![json]);
         }
         let request = RequestContext::new().with_user(Value::Json(&json));
-        assert!(check(&request, 1024).is_ok());
+        assert!(prepare(&request, 1024).is_ok());
         let request = request.with_user(Value::List(vec![Value::Json(&json)]));
         assert_eq!(
-            check(&request, 1024).unwrap_err().kind,
+            prepare(&request, 1024).unwrap_err().kind,
             ErrorKind::Limit(LimitKind::RequestBytes)
         );
+    }
+
+    #[test]
+    fn sparse_over_reserved_and_deleted_maps_are_compacted_to_live_entries() {
+        let mut reserved = ValueMap::with_capacity(4096);
+        reserved.insert("k".into(), Value::Int(1));
+
+        let mut deleted = ValueMap::new();
+        for i in 0..4096 {
+            deleted.insert(format!("k{i}"), Value::Int(i));
+        }
+        for i in 1..4096 {
+            deleted.swap_remove(&format!("k{i}"));
+        }
+        assert_eq!(deleted.len(), 1);
+
+        let mut nested_deleted = ValueMap::new();
+        for i in 0..1024 {
+            nested_deleted.insert(format!("n{i}"), Value::Int(i));
+        }
+        for i in 1..1024 {
+            nested_deleted.shift_remove(&format!("n{i}"));
+        }
+        let mut ctx = ValueMap::new();
+        ctx.insert("nested".into(), Value::Map(nested_deleted));
+
+        let request = RequestContext::new()
+            .with_session(reserved)
+            .with_old_input(deleted)
+            .with_context(ctx);
+
+        let compacted = prepare(&request, 256).unwrap();
+        assert_eq!(compacted.session.len(), 1);
+        assert!(compacted.session.capacity() <= 8);
+        assert_eq!(compacted.old_input.len(), 1);
+        assert!(compacted.old_input.capacity() <= 8);
+        assert!(matches!(compacted.old_input.get("k0"), Some(Value::Int(0))));
+        let Some(Value::Map(nested)) = compacted.context.get("nested") else {
+            panic!("missing compacted nested map");
+        };
+        assert_eq!(nested.len(), 1);
+        assert!(nested.capacity() <= 8);
+        assert!(matches!(nested.get("n0"), Some(Value::Int(0))));
     }
 }

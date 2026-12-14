@@ -65,8 +65,9 @@ tests = [
 [[ability]]
 id = "string.options.ttl"
 upstream = "wpb/string-blade-compiler: ['secondsTemplateCacheExpires' => …]; 0 recompiles every time"
-status = "covered"
+status = "diverged"
 core = true
+reason = "The TTL is a typed `Duration` (`Duration::ZERO` recompiles every render); expiry decisions match the PHP fixtures."
 tests = [
   "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
   "crates/oxblade-string/src/cache.rs::string_expiry_decisions_match_php",
@@ -140,8 +141,9 @@ tests = ["conformance/cases/string.json#string.view.array-access"]
 
 [[ability]]
 id = "string.view.name"
-upstream = "wpb/string-blade-compiler: name() and getName(): md5($template), or StringViewTemplate for a null template"
-status = "covered"
+upstream = "wpb/string-blade-compiler: name() and getName() template naming"
+status = "diverged"
+reason = "Templates are always non-null strings; content-derived names match `md5($template)` for both nonempty and empty strings."
 tests = [
   "crates/oxblade-string/tests/conformance.rs::string_group_matches_php",
   "crates/oxblade-string/src/template.rs::keys_match_php",

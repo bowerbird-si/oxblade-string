@@ -114,10 +114,11 @@ Goal: denial of service. Every render is bounded before and during execution.
 - The include cap covers source returned by the application's loader. Reads and allocations
   inside that loader are the application's responsibility. Included output draws from the
   same engine budget as root output.
-- The request check counts strings and keys by their UTF-8 bytes and charges for each value or
-  ability, including empty entries and excess backing capacity on sparsely over-allocated maps
-  or lists before oxblade clones them. It walks at most 64 layers and stops at the byte cap.
-  Opaque values are refused. Application code controls attachments and external budgets.
+- The request check counts strings and keys by their UTF-8 bytes, charges for each live value or
+  ability, walks at most 64 layers, and stops at the byte cap. It compacts native maps and lists
+  into freshly bounded storage containing only live entries before oxblade clones the request,
+  avoiding sparse over-reserved or tombstone-inflated hash tables. Opaque values are refused.
+  Application code controls external budgets.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
 defaults on `StringBlade`:
@@ -159,8 +160,9 @@ Goal: make the engine render another template, or grow its memory.
   checking the 64 KiB source cap. Use `render_scoped` when multiple tenants share a single
   instance (such as Laravel's singleton) so callers do not share slots. It holds eight entries.
   Each uses oxblade's single slot with a 2 MiB retained program cap; the wrapper also holds up to
-  64 KiB of key text per entry. A miss can evict the least recently used entry without active
-  callers. A miss when every entry is active returns a typed limit error.
+  64 KiB of source text plus up to 1 KiB of scope text per entry. A miss can evict the least
+  recently used entry without active callers. A miss when every entry is active returns a typed
+  limit error.
 - The restricted cache lock never covers compilation or evaluation. Each active slot
   serializes calls to its own policy environment. A separate bounded policy environment
   checks cold sources without populating the cache. Oxblade validates every render's data

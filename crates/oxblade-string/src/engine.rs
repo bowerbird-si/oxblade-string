@@ -257,14 +257,17 @@ impl<L: Loader> StringBlade<L> {
         request: Option<&RequestContext<'a>>,
     ) -> Result<String, Error> {
         let (plan, label) = self.string_plan(template)?;
-        if let Some(request) = request {
-            request::check(request, self.limits.request_bytes())
-                .map_err(|error| error.with_label(label.clone()))?;
-        }
+        let prepared_request = match request {
+            Some(request) => Some(
+                request::prepare(request, self.limits.request_bytes())
+                    .map_err(|error| error.with_label(label.clone()))?,
+            ),
+            None => None,
+        };
         let map = self
             .prepare(data, markup)
             .map_err(|error| error.with_label(label.clone()))?;
-        match request {
+        match prepared_request.as_ref() {
             Some(request) => self.render_plan(plan, label, map, request),
             None => self.render_plan(plan, label, map, &RequestContext::default()),
         }
