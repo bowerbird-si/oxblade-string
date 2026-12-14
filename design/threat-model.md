@@ -115,11 +115,15 @@ Goal: denial of service. Every render is bounded before and during execution.
   inside that loader are the application's responsibility. Included output draws from the
   same engine budget as root output.
 - The request check counts strings and keys by their UTF-8 bytes, charges for each live value,
-  ability, and excess container backing capacity, walks at most 64 layers, and stops at the byte
-  cap. Once preflight passes, it preserves host-only `context_attachments` and replaces native
-  maps and lists with freshly bounded storage containing only live entries before oxblade evaluates
-  the request. Opaque values are refused. Application code controls attachments and external
-  budgets.
+  ability, and reported excess container capacity (`capacity()`), walks at most 64 layers, and
+  stops at the byte cap. Once preflight passes, `prepare` preserves oxblade's private host-only
+  `context_attachments` with one `RequestContext::clone()` and then replaces all native maps and
+  lists with freshly bounded storage containing only live entries before oxblade evaluates (so
+  repeated nested renders never copy sparse tables). Caveat: for an `IndexMap` made sparse by
+  deletions where `capacity()` is smaller than its internal hash-table bucket count, that initial
+  `RequestContext::clone()` still copies the caller's bucket array once until oxblade exposes a
+  host-state-only clone (`bowerbird-si/oxblade#194`). Opaque values are refused. Application code
+  controls attachments and external budgets.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
 defaults on `StringBlade`:

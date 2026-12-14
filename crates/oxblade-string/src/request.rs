@@ -40,8 +40,9 @@ pub(crate) fn prepare<'a>(request: &RequestContext<'a>, limit: usize) -> Result<
     };
 
     // Preserve oxblade's private host-only context attachments (which have no public accessor
-    // outside clone) after all preflight byte, depth, and excess-capacity checks pass, then
-    // replace every container with its freshly compacted live entries before oxblade evaluates.
+    // outside clone; tracked in bowerbird-si/oxblade#194) after all preflight byte, depth, and
+    // reported-capacity checks pass, then replace every container with its freshly compacted live
+    // entries before oxblade evaluates so downstream nested clones never copy sparse tables.
     let mut compacted = request.clone();
     compacted.session = session;
     compacted.old_input = old_input;
