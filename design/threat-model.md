@@ -72,15 +72,14 @@ Goal: markup injection (cross-site scripting) through a value a template prints.
 
 ### 3. Someone who can make the application render a large or hostile input
 
-Goal: denial of service. Every render is bounded before and during execution, with the single
-deletion-sparse `IndexMap` clone caveat noted below (`bowerbird-si/oxblade#194`).
+Goal: denial of service. Every render is bounded before and during execution.
 
 | Bound on `StringBlade` | Default | Checked |
 | --- | --- | --- |
 | Template source | 256 KiB | Before anything is copied, hashed or parsed (`ErrorKind::Limit`). |
 | Data, as JSON | 256 KiB | Before anything reads the data recursively, with a writer that stops at the limit. |
 | Data nesting | 64 levels | By a walk that does not recurse, before serialization. |
-| Request facts | 256 KiB and 64 levels | Before rendering, with early byte, depth, and `capacity()` checks on borrowed values (see the deletion-sparse `IndexMap` clone caveat below). |
+| Request facts | 256 KiB and 64 levels | Before rendering, with early byte, depth, and `capacity()` checks on borrowed values, followed by `RequestContext::clone_host_state()` and freshly compacted maps. |
 | Source of each included view | 256 KiB | After loader lookup, before parsing or compilation. |
 | Output | 1 MiB | By the engine, across the root and all nested views. |
 | Loop iterations | 20 000 | By the engine. |
@@ -117,14 +116,12 @@ deletion-sparse `IndexMap` clone caveat noted below (`bowerbird-si/oxblade#194`)
   same engine budget as root output.
 - The request check counts strings and keys by their UTF-8 bytes, charges for each live value,
   ability, and reported excess container capacity (`capacity()`), walks at most 64 layers, and
-  stops at the byte cap. Once preflight passes, `prepare` preserves oxblade's private host-only
-  `context_attachments` with one `RequestContext::clone()` and then replaces all native maps and
-  lists with freshly bounded storage containing only live entries before oxblade evaluates (so
-  repeated nested renders never copy sparse tables). Caveat: for an `IndexMap` made sparse by
-  deletions where `capacity()` is smaller than its internal hash-table bucket count, that initial
-  `RequestContext::clone()` still copies the caller's bucket array once until oxblade exposes a
-  host-state-only clone (`bowerbird-si/oxblade#194`). Opaque values are refused. Application code
-  controls attachments and external budgets.
+  stops at the byte cap. Once preflight passes, `prepare` copies only host state (`budget`,
+  `environment`, `locale`, and private `context_attachments`) via `RequestContext::clone_host_state()`
+  (`oxblade` 0.6.5+) and populates all native maps and lists into freshly bounded storage containing
+  only live entries, so neither preflight nor downstream renders copy caller sparse or
+  tombstone-inflated hash tables. Opaque values are refused. Application code controls attachments
+  and external budgets.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
 defaults on `StringBlade`:

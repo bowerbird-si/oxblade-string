@@ -6,6 +6,15 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-14
+
+### Changed
+
+- Use `oxblade::engine::RequestContext::clone_host_state()` (Matches `bowerbird-si/oxblade#194`)
+  when compacting request facts for `render_with_request`, preserving host state and context
+  attachments without cloning caller map backing tables.
+- Require `oxblade` `>= 0.6.5`.
+
 ## [0.3.0] - 2026-12-14
 
 Supports `oxblade` 0.6 and `laravel-rust` 0.3 with the optional `laravel` feature.

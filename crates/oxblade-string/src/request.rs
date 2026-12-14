@@ -39,11 +39,9 @@ pub(crate) fn prepare<'a>(request: &RequestContext<'a>, limit: usize) -> Result<
         None => None,
     };
 
-    // Preserve oxblade's private host-only context_attachments collection (oxblade exposes typed
-    // lookup but no way to copy the whole attachment collection independently; tracked in
-    // bowerbird-si/oxblade#194). This single clone still duplicates any deletion-sparse IndexMap
-    // backing table before the freshly compacted maps replace those fields for downstream renders.
-    let mut compacted = request.clone();
+    // Copy host-only state (`budget`, `environment`, `locale`, and private `context_attachments`)
+    // without cloning any caller map backing tables, then attach the freshly compacted fields.
+    let mut compacted = request.clone_host_state();
     compacted.session = session;
     compacted.old_input = old_input;
     compacted.context = context;
@@ -283,11 +281,15 @@ mod tests {
         struct HostTag(&'static str);
 
         let request = RequestContext::new()
+            .with_environment("staging")
+            .with_locale("nl")
             .with_old_input(deleted)
             .with_context(ctx)
             .with_context_attachment(HostTag("tenant-42"));
 
         let compacted = prepare(&request, 256 * 1024).unwrap();
+        assert_eq!(compacted.environment, "staging");
+        assert_eq!(compacted.locale.as_deref(), Some("nl"));
         assert_eq!(
             compacted.context_attachment::<HostTag>(),
             Some(&HostTag("tenant-42"))
