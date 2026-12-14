@@ -847,6 +847,18 @@ fn request_byte_limit_applies_before_render_and_on_cache_hits() -> Result<(), Bo
     let error = blade.render_with_request(&template, &data, &request).unwrap_err();
     assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
     assert!(error.template.is_some());
+
+    // A sparsely populated map with huge backing capacity is also rejected before cloning.
+    let mut sparse = oxblade::value::ValueMap::with_capacity(4096);
+    sparse.insert("k".into(), Value::Int(1));
+    let sparse_request = RequestContext::new().with_session(sparse);
+    let sparse_blade = StringBlade::builder(MemoryLoader::new())
+        .limits(Limits::default().with_request_bytes(1024)?)
+        .build()?;
+    let error = sparse_blade
+        .render_with_request(&template, &data, &sparse_request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
     Ok(())
 }
 
@@ -855,6 +867,7 @@ fn included_view_size_is_checked_before_parsing_for_each_lookup() -> Result<(), 
     let views = MemoryLoader::new()
         .view("under", "é")
         .view("exact", "éab")
+        .view("plus_one", "abcde")
         .view("over", "{{ broken")
         .view("components.card", "{{ broken");
     let blade = StringBlade::builder(views)
@@ -866,6 +879,7 @@ fn included_view_size_is_checked_before_parsing_for_each_lookup() -> Result<(), 
     assert_eq!(blade.render_str("@includeIf('exact')", &data)?, "éab");
     assert_eq!(blade.render_str("@includeIf('missing')", &data)?, "");
     for root in [
+        "@include('plus_one')",
         "@include('over')",
         "@includeIf('over')",
         "@extends('over')",
@@ -899,6 +913,13 @@ fn included_view_output_spends_the_renders_output_budget() -> Result<(), Box<dyn
     assert_eq!(blade.render_str(root, &json!({"text": "ééx"}))?, "a ééx");
     let error = blade
         .render_str(root, &json!({"text": "é".repeat(65)}))
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::Render));
+
+    // Root and child each fit individually, while their combined output exceeds 128 bytes.
+    let combined_root = format!("{} @include('view')", "r".repeat(80));
+    let error = blade
+        .render_str(&combined_root, &json!({"text": "c".repeat(60)}))
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Limit(LimitKind::Render));
     Ok(())

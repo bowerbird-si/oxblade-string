@@ -115,7 +115,8 @@ Goal: denial of service. Every render is bounded before and during execution.
   inside that loader are the application's responsibility. Included output draws from the
   same engine budget as root output.
 - The request check counts strings and keys by their UTF-8 bytes and charges for each value or
-  ability, including empty entries. It walks at most 64 layers and stops at the byte cap.
+  ability, including empty entries and excess backing capacity on sparsely over-allocated maps
+  or lists before oxblade clones them. It walks at most 64 layers and stops at the byte cap.
   Opaque values are refused. Application code controls attachments and external budgets.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
@@ -153,11 +154,13 @@ Goal: make the engine render another template, or grow its memory.
 - A render takes the program it uses under the cache's lock with the checks that admit it, and
   refreshes only the entry it rendered. A refresh never moves an entry's time backwards.
 - A missing model field is an error.
-- The restricted cache is local to the fixed policy of each engine and compares exact source
-  bytes after checking the 64 KiB source cap. It holds eight entries. Each uses oxblade's
-  single slot with a 2 MiB retained program cap; the wrapper also holds up to 64 KiB of key text
-  per entry. A miss can evict the least recently used entry without active callers. A miss
-  when every entry is active returns a typed limit error.
+- The restricted cache is local to the fixed policy of each engine and keys entries by optional
+  caller scope (`RestrictedBlade::render_scoped`, up to 1024 bytes) and exact source bytes after
+  checking the 64 KiB source cap. Use `render_scoped` when multiple tenants share a single
+  instance (such as Laravel's singleton) so callers do not share slots. It holds eight entries.
+  Each uses oxblade's single slot with a 2 MiB retained program cap; the wrapper also holds up to
+  64 KiB of key text per entry. A miss can evict the least recently used entry without active
+  callers. A miss when every entry is active returns a typed limit error.
 - The restricted cache lock never covers compilation or evaluation. Each active slot
   serializes calls to its own policy environment. A separate bounded policy environment
   checks cold sources without populating the cache. Oxblade validates every render's data

@@ -121,9 +121,8 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
 - Expressions are Rust-style. `{{ $name }}` is `{{ name }}`, `===` is `==`, and a PHP function
   call has no equivalent: register a helper on the engine.
 - `@dump` and `@dd` print oxblade's format and do nothing unless the application turns debug
-  directives on. PHP prints `var_dump` output and `@dd` exits; an enabled `@dd` here returns an
-  error that holds the dump.
-- An unbalanced `{{ $name }` is a compile error with its line and column. PHP prints it as text.
+  directives on; an enabled `@dd` returns an error that holds the dump.
+- An unbalanced `{{ $name }` is a compile error with its line and column.
 - A condition is a boolean. `@if($items)` and `@if($name)` are render errors here: write
   `items.len() > 0`, or for a string `name != '' && name != '0'`, because PHP reads an empty
   string and `"0"` as false. `@isset` and `@empty` keep PHP's meaning.
@@ -151,11 +150,11 @@ Every deliberate difference, by group. `parity.toml` names the ability and its t
   directory have no equivalent. `StringTemplate::effective_cache_key` gives PHP's key.
 - `isExpired()` is not a public method. The engine applies PHP's rule and tests compare each
   decision with the oracle's.
-- The TTL is a typed `Duration`. PHP accepted numeric strings, fractions and negatives.
+- The TTL is a typed `Duration`.
 - `setEchoFormat()`, `setContentTagsEscaped()` and the custom tag setters are not ported. The
   delimiters are fixed.
 - `StringView::is_timestamp()` is a date check unrelated to rendering. It is not ported.
-- A template is a string here. PHP also accepts a null template, with a name of its own.
+- A template is always a non-null string.
 - A template without an explicit key uses the content-derived key.
 
 **The engine and the provider**
@@ -236,7 +235,7 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 The engine is `oxblade` 0.6.
 
 <!-- kit:counts -->
-107 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+108 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

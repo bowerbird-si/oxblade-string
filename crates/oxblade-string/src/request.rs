@@ -23,6 +23,11 @@ pub(crate) fn check(request: &RequestContext<'_>, limit: usize) -> Result<(), Er
         budget.fields(fields, 0)?;
     }
     budget.charge(request.abilities.len())?;
+    budget.charge_slack(
+        request.abilities.capacity(),
+        request.abilities.len(),
+        std::mem::size_of::<(String, bool)>(),
+    )?;
     for name in request.abilities.keys() {
         budget.charge(name.len())?;
     }
@@ -44,6 +49,17 @@ impl Bytes {
         Ok(())
     }
 
+    fn charge_slack(&mut self, capacity: usize, len: usize, entry_bytes: usize) -> Result<(), Error> {
+        // Bound excess backing capacity that oxblade clones alongside live entries,
+        // without penalizing normal small or 2x-grown containers.
+        let allowed = len.saturating_mul(2).max(8);
+        let slack = capacity.saturating_sub(allowed);
+        if slack > 0 {
+            self.charge(slack.saturating_mul(entry_bytes))?;
+        }
+        Ok(())
+    }
+
     fn charge_value(&mut self, depth: usize) -> Result<(), Error> {
         if depth > MAX_DATA_DEPTH {
             return Err(exceeded());
@@ -52,10 +68,16 @@ impl Bytes {
     }
 
     fn fields(&mut self, fields: &ValueMap<'_>, depth: usize) -> Result<(), Error> {
-        // Every entry costs at least a value tag. Refuse wide containers before walking them.
+        // Every entry costs at least a value tag. Refuse wide or sparsely over-allocated
+        // containers before walking or handing them to oxblade to clone.
         if fields.len() > self.0 {
             return Err(exceeded());
         }
+        self.charge_slack(
+            fields.capacity(),
+            fields.len(),
+            std::mem::size_of::<(String, Value<'_>)>(),
+        )?;
         for (key, value) in fields {
             self.charge(key.len())?;
             self.value(value, depth)?;
@@ -77,6 +99,7 @@ impl Bytes {
                 if items.len() > self.0 {
                     return Err(exceeded());
                 }
+                self.charge_slack(items.capacity(), items.len(), std::mem::size_of::<Value<'_>>())?;
                 for item in items {
                     self.value(item, depth + 1)?;
                 }

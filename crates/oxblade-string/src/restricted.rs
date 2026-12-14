@@ -17,6 +17,7 @@ const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const CACHE_ENTRIES: usize = 8;
 
 struct Entry {
+    scope: Option<Box<str>>,
     source: Box<str>,
     env: Arc<Mutex<RestrictedEnvironment>>,
 }
@@ -53,10 +54,11 @@ struct Entry {
 ///
 /// The policy admits a source of at most 64 KiB and data at most 32 levels deep with
 /// at most 4096 entries in one container and 16 384 values in all. The engine keeps
-/// up to eight admitted programs under the exact source bytes and this engine's fixed
-/// compile policy. It evicts the least recently used entry that has no active callers.
-/// Renders of the same source share its slot. A new source receives a limit error
-/// when all slots are in use.
+/// up to eight admitted programs keyed by optional caller scope (or [`StringTemplate::cache_key`])
+/// and the exact source bytes under this engine's fixed compile policy. It evicts the
+/// least recently used entry that has no active callers. Use [`Self::render_scoped`] or
+/// [`StringTemplate::with_cache_key`] to isolate tenants sharing one engine instance. A new
+/// entry receives a limit error when all slots are in use.
 ///
 /// ```
 /// use oxblade_string::RestrictedBlade;
@@ -98,7 +100,7 @@ impl RestrictedBlade {
     /// refuses, with its line and column.
     pub fn check_str(&self, template: &str) -> Result<(), Error> {
         Self::check_source_size(template)?;
-        let env = self.entry(template, false)?;
+        let env = self.entry(None, template, false)?;
         env.as_deref()
             .unwrap_or(&self.checker)
             .lock()
@@ -109,13 +111,20 @@ impl RestrictedBlade {
 
     /// Renders a template with a JSON object as its data.
     pub fn render_str(&self, template: &str, data: &Json) -> Result<String, Error> {
-        self.render_source(template, data)
+        self.render_source(None, template, data)
+    }
+
+    /// Renders a template under a caller-supplied cache scope (such as a tenant identifier) so
+    /// distinct callers sharing one [`RestrictedBlade`] instance do not share cached slots.
+    pub fn render_scoped(&self, scope: &str, template: &str, data: &Json) -> Result<String, Error> {
+        self.render_source(Some(scope), template, data)
     }
 
     /// Renders a template with a JSON object as its data. Its cache key, reuse time and
-    /// reference key have no effect here.
+    /// reference key have no effect here. To isolate cache slots across callers sharing one
+    /// instance, use [`Self::render_scoped`].
     pub fn render(&self, template: &StringTemplate, data: &Json) -> Result<String, Error> {
-        self.render_source(template.source(), data)
+        self.render_source(None, template.source(), data)
     }
 
     /// Renders the `content` field of a model. PHP's default field: `model_default_field`.
@@ -128,17 +137,20 @@ impl RestrictedBlade {
         let Some(source) = model.field(field) else {
             return Err(Error::missing_field(field));
         };
-        self.render_source(&source, data)
+        self.render_source(None, &source, data)
     }
 
-    fn render_source(&self, source: &str, data: &Json) -> Result<String, Error> {
+    fn render_source(&self, scope: Option<&str>, source: &str, data: &Json) -> Result<String, Error> {
         let Some(fields) = data.as_object() else {
             return Err(Error::new(ErrorKind::InvalidData(
                 "view data must be a JSON object".to_owned(),
             )));
         };
+        if scope.is_some_and(|key| key.len() > crate::cache::MAX_KEY_BYTES) {
+            return Err(Error::config("a cache key is at most 1024 bytes"));
+        }
         Self::check_source_size(source)?;
-        let Some(env) = self.entry(source, true)? else {
+        let Some(env) = self.entry(scope, source, true)? else {
             return Err(Error::new(ErrorKind::Limit(LimitKind::Render)));
         };
         env.lock()
@@ -162,9 +174,16 @@ impl RestrictedBlade {
         Ok(())
     }
 
-    fn entry(&self, source: &str, insert: bool) -> Result<Option<Arc<Mutex<RestrictedEnvironment>>>, Error> {
+    fn entry(
+        &self,
+        scope: Option<&str>,
+        source: &str,
+        insert: bool,
+    ) -> Result<Option<Arc<Mutex<RestrictedEnvironment>>>, Error> {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(index) = entries.iter().position(|entry| entry.source.as_ref() == source)
+        if let Some(index) = entries
+            .iter()
+            .position(|entry| entry.scope.as_deref() == scope && entry.source.as_ref() == source)
             && let Some(entry) = entries.remove(index)
         {
             let env = Arc::clone(&entry.env);
@@ -187,6 +206,7 @@ impl RestrictedBlade {
         };
         let env = Arc::new(Mutex::new(EnvironmentBuilder::restricted(self.policy).build()));
         entries.push_back(Entry {
+            scope: scope.map(Into::into),
             source: source.into(),
             env: Arc::clone(&env),
         });
@@ -211,7 +231,7 @@ mod tests {
         let data = json!({"x": 1});
 
         assert_eq!(blade.render(&first, &data).unwrap(), "one 1");
-        let first_slot = blade.entry(first.source(), false).unwrap().unwrap();
+        let first_slot = blade.entry(None, first.source(), false).unwrap().unwrap();
         assert_eq!(blade.render(&second, &data).unwrap(), "two 1");
         assert_eq!(
             blade.render_str(first.source(), &json!({"x": 2})).unwrap(),
@@ -219,21 +239,58 @@ mod tests {
         );
         assert!(Arc::ptr_eq(
             &first_slot,
-            &blade.entry(first.source(), false).unwrap().unwrap(),
+            &blade.entry(None, first.source(), false).unwrap().unwrap(),
         ));
         assert!(!Arc::ptr_eq(
             &first_slot,
-            &blade.entry(second.source(), false).unwrap().unwrap(),
+            &blade.entry(None, second.source(), false).unwrap().unwrap(),
         ));
-        assert!(other.entry(first.source(), false).unwrap().is_none());
+        assert!(other.entry(None, first.source(), false).unwrap().is_none());
         assert_eq!(other.render(&first, &data).unwrap(), "one 1");
         assert!(!Arc::ptr_eq(
             &first_slot,
-            &other.entry(first.source(), false).unwrap().unwrap(),
+            &other.entry(None, first.source(), false).unwrap().unwrap(),
         ));
 
         let wide = json!({"x": vec![Json::Null; 4097]});
         assert!(blade.render(&first, &wide).unwrap_err().is_limit());
+    }
+
+    #[test]
+    fn callers_with_different_scopes_do_not_share_cache_slots() {
+        let blade = RestrictedBlade::new();
+        let source = "Hello {{ name }}";
+
+        assert_eq!(
+            blade
+                .render_scoped("tenant-a", source, &json!({"name": "Ada"}))
+                .unwrap(),
+            "Hello Ada"
+        );
+        let slot_a = blade.entry(Some("tenant-a"), source, false).unwrap().unwrap();
+        assert_eq!(
+            blade
+                .render_scoped("tenant-b", source, &json!({"name": "Grace"}))
+                .unwrap(),
+            "Hello Grace"
+        );
+        let slot_b = blade.entry(Some("tenant-b"), source, false).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&slot_a, &slot_b));
+        assert!(blade.entry(None, source, false).unwrap().is_none());
+
+        assert_eq!(
+            blade
+                .render_scoped("tenant-a", source, &json!({"name": "Lin"}))
+                .unwrap(),
+            "Hello Lin"
+        );
+        assert!(Arc::ptr_eq(
+            &slot_a,
+            &blade.entry(Some("tenant-a"), source, false).unwrap().unwrap(),
+        ));
+
+        let oversize = "x".repeat(crate::cache::MAX_KEY_BYTES + 1);
+        assert!(blade.render_scoped(&oversize, source, &json!({})).is_err());
     }
 
     #[test]
@@ -243,19 +300,22 @@ mod tests {
         for i in 0..CACHE_ENTRIES {
             blade.render_str(&i.to_string(), &data).unwrap();
         }
-        let pinned = blade.entry("0", false).unwrap().unwrap();
+        let pinned = blade.entry(None, "0", false).unwrap().unwrap();
         blade.render_str("1", &data).unwrap();
         blade.check_str("checked only").unwrap();
-        assert!(blade.entry("checked only", false).unwrap().is_none());
+        assert!(blade.entry(None, "checked only", false).unwrap().is_none());
         blade.render_str("new", &data).unwrap();
-        assert!(blade.entry("2", false).unwrap().is_none());
+        assert!(blade.entry(None, "2", false).unwrap().is_none());
         assert_eq!(blade.entries.lock().unwrap().len(), CACHE_ENTRIES);
-        assert!(Arc::ptr_eq(&pinned, &blade.entry("0", false).unwrap().unwrap()));
+        assert!(Arc::ptr_eq(
+            &pinned,
+            &blade.entry(None, "0", false).unwrap().unwrap()
+        ));
 
         let in_use: Vec<_> = (0..CACHE_ENTRIES)
             .filter(|&i| i != 2)
-            .map(|i| blade.entry(&i.to_string(), false).unwrap().unwrap())
-            .chain(std::iter::once(blade.entry("new", false).unwrap().unwrap()))
+            .map(|i| blade.entry(None, &i.to_string(), false).unwrap().unwrap())
+            .chain(std::iter::once(blade.entry(None, "new", false).unwrap().unwrap()))
             .collect();
         assert!(blade.render_str("too busy", &data).unwrap_err().is_limit());
         drop(in_use);

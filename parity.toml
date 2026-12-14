@@ -466,7 +466,7 @@ tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", 
 id = "blade.debug"
 upstream = "wpb/string-blade-compiler: @dump and @dd"
 status = "diverged"
-reason = "The engine's @dump and @dd print their own format and do nothing unless the application turns them on. PHP prints var_dump output and @dd exits."
+reason = "The engine's `@dump` and `@dd` print oxblade's format and do nothing unless debug directives are enabled; an enabled `@dd` returns an error holding the dump."
 tests = ["conformance/cases/blade.json#blade.debug-inactive"]
 
 [[ability]]
@@ -477,7 +477,7 @@ tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", 
 
 [[ability]]
 id = "blade.unbalanced-echo"
-upstream = "wpb/string-blade-compiler: {{ $name } is printed as text"
+upstream = "wpb/string-blade-compiler: unbalanced echo syntax {{ $name }"
 status = "diverged"
 reason = "An unbalanced echo is a compile error in the engine, with its line and column."
 tests = ["crates/oxblade-string/tests/conformance.rs::blade_group_matches_php", "conformance/cases/blade.json#blade.errors-unbalanced-echo"]
