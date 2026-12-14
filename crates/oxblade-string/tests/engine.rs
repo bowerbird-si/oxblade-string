@@ -848,28 +848,46 @@ fn request_byte_limit_applies_before_render_and_on_cache_hits() -> Result<(), Bo
     assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
     assert!(error.template.is_some());
 
-    // Sparse maps (both over-reserved and deletion-sparse) are compacted to live entries
-    // before oxblade clones the request context, while still rendering their live values.
+    // Over-reserved sparse maps are rejected before cloning; deletion-sparse maps are compacted
+    // to live entries while preserving host-only context attachments through render_with_request.
     let mut reserved = oxblade::value::ValueMap::with_capacity(4096);
     reserved.insert("k".into(), Value::string("ok"));
-    let mut deleted = oxblade::value::ValueMap::new();
-    for i in 0..4096 {
-        deleted.insert(format!("old{i}"), Value::Int(i));
-    }
-    for i in 1..4096 {
-        deleted.swap_remove(&format!("old{i}"));
-    }
-    let sparse_request = RequestContext::new()
-        .with_environment("dev")
-        .with_session(reserved)
-        .with_old_input(deleted);
-    let sparse_blade = StringBlade::builder(MemoryLoader::new())
+    let reserved_request = RequestContext::new().with_session(reserved);
+    let tight_blade = StringBlade::builder(MemoryLoader::new())
         .limits(Limits::default().with_request_bytes(64)?)
         .build()?;
-    let sparse_template = StringTemplate::new("{{ session('k') }}-{{ old('old0') }}");
+    let error = tight_blade
+        .render_with_request(&template, &data, &reserved_request)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Limit(LimitKind::RequestBytes));
+
+    #[derive(Debug)]
+    struct HostNote(&'static str);
+
+    let mut deleted = oxblade::value::ValueMap::new();
+    for i in 0..128 {
+        deleted.insert(format!("old{i}"), Value::Int(i));
+    }
+    for i in 1..128 {
+        deleted.swap_remove(&format!("old{i}"));
+    }
+    let attached_request = RequestContext::new()
+        .with_environment("dev")
+        .with_old_input(deleted)
+        .with_context_attachment(HostNote("host-ok"));
+    let attached_blade = StringBlade::builder(MemoryLoader::new())
+        .directive_fn("hostnote", |_, out, ctx| {
+            let note = ctx
+                .request()
+                .context_attachment::<HostNote>()
+                .map_or("missing", |note| note.0);
+            out.escaped(note)
+        })?
+        .build()?;
+    let attached_template = StringTemplate::new("@hostnote-{{ old('old0') }}");
     assert_eq!(
-        sparse_blade.render_with_request(&sparse_template, &data, &sparse_request)?,
-        "ok-0"
+        attached_blade.render_with_request(&attached_template, &data, &attached_request)?,
+        "host-ok-0"
     );
     Ok(())
 }

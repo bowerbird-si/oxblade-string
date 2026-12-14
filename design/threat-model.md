@@ -114,11 +114,12 @@ Goal: denial of service. Every render is bounded before and during execution.
 - The include cap covers source returned by the application's loader. Reads and allocations
   inside that loader are the application's responsibility. Included output draws from the
   same engine budget as root output.
-- The request check counts strings and keys by their UTF-8 bytes, charges for each live value or
-  ability, walks at most 64 layers, and stops at the byte cap. It compacts native maps and lists
-  into freshly bounded storage containing only live entries before oxblade clones the request,
-  avoiding sparse over-reserved or tombstone-inflated hash tables. Opaque values are refused.
-  Application code controls external budgets.
+- The request check counts strings and keys by their UTF-8 bytes, charges for each live value,
+  ability, and excess container backing capacity, walks at most 64 layers, and stops at the byte
+  cap. Once preflight passes, it preserves host-only `context_attachments` and replaces native
+  maps and lists with freshly bounded storage containing only live entries before oxblade evaluates
+  the request. Opaque values are refused. Application code controls attachments and external
+  budgets.
 
 What a render can cost, measured in a release build on the build box, oxblade 0.5.2, with the
 defaults on `StringBlade`:

@@ -29,27 +29,26 @@ pub(crate) fn prepare<'a>(request: &RequestContext<'a>, limit: usize) -> Result<
         .iter()
         .map(|(name, &allowed)| (name.clone(), allowed))
         .collect();
+    budget.charge_slack(
+        request.abilities.capacity(),
+        request.abilities.len(),
+        std::mem::size_of::<(String, bool)>(),
+    )?;
     let user = match &request.user {
         Some(user) => Some(budget.value(user, 0)?),
         None => None,
     };
 
-    let mut compacted = RequestContext::new().with_environment(request.environment.clone());
-    if let Some(budget) = &request.budget {
-        compacted = compacted.with_budget(budget.clone());
-    }
-    if let Some(locale) = &request.locale {
-        compacted = compacted.with_locale(locale.clone());
-    }
-    compacted = compacted
-        .with_session(session)
-        .with_old_input(old_input)
-        .with_context(context)
-        .with_errors(errors)
-        .with_abilities(abilities);
-    if let Some(user) = user {
-        compacted = compacted.with_user(user);
-    }
+    // Preserve oxblade's private host-only context attachments (which have no public accessor
+    // outside clone) after all preflight byte, depth, and excess-capacity checks pass, then
+    // replace every container with its freshly compacted live entries before oxblade evaluates.
+    let mut compacted = request.clone();
+    compacted.session = session;
+    compacted.old_input = old_input;
+    compacted.context = context;
+    compacted.errors = errors;
+    compacted.abilities = abilities;
+    compacted.user = user;
     Ok(compacted)
 }
 
@@ -65,6 +64,15 @@ impl Bytes {
         Ok(())
     }
 
+    fn charge_slack(&mut self, capacity: usize, len: usize, entry_bytes: usize) -> Result<(), Error> {
+        let allowed = len.saturating_mul(2).max(8);
+        let slack = capacity.saturating_sub(allowed);
+        if slack > 0 {
+            self.charge(slack.saturating_mul(entry_bytes))?;
+        }
+        Ok(())
+    }
+
     fn charge_value(&mut self, depth: usize) -> Result<(), Error> {
         if depth > MAX_DATA_DEPTH {
             return Err(exceeded());
@@ -73,10 +81,16 @@ impl Bytes {
     }
 
     fn fields<'a>(&mut self, fields: &ValueMap<'a>, depth: usize) -> Result<ValueMap<'a>, Error> {
-        // Every entry costs at least a value tag. Refuse wide containers before walking or allocating.
+        // Every entry costs at least a value tag. Refuse wide or over-reserved containers before
+        // walking or cloning request attachments.
         if fields.len() > self.0 {
             return Err(exceeded());
         }
+        self.charge_slack(
+            fields.capacity(),
+            fields.len(),
+            std::mem::size_of::<(String, Value<'_>)>(),
+        )?;
         let mut compacted = ValueMap::with_capacity(fields.len());
         for (key, value) in fields {
             self.charge(key.len())?;
@@ -115,6 +129,7 @@ impl Bytes {
                 if items.len() > self.0 {
                     return Err(exceeded());
                 }
+                self.charge_slack(items.capacity(), items.len(), std::mem::size_of::<Value<'_>>())?;
                 let mut compacted = Vec::with_capacity(items.len());
                 for item in items {
                     compacted.push(self.value(item, depth + 1)?);
@@ -221,37 +236,61 @@ mod tests {
     }
 
     #[test]
-    fn sparse_over_reserved_and_deleted_maps_are_compacted_to_live_entries() {
+    fn sparse_over_reserved_maps_are_rejected_and_deleted_maps_are_compacted() {
         let mut reserved = ValueMap::with_capacity(4096);
         reserved.insert("k".into(), Value::Int(1));
+        let reserved_request = RequestContext::new().with_session(reserved);
+        assert_eq!(
+            prepare(&reserved_request, 256).unwrap_err().kind,
+            ErrorKind::Limit(LimitKind::RequestBytes)
+        );
 
-        let mut deleted = ValueMap::new();
+        let mut large_deleted = ValueMap::new();
         for i in 0..4096 {
-            deleted.insert(format!("k{i}"), Value::Int(i));
+            large_deleted.insert(format!("k{i}"), Value::Int(i));
         }
         for i in 1..4096 {
+            large_deleted.swap_remove(&format!("k{i}"));
+        }
+        assert_eq!(large_deleted.len(), 1);
+        let large_deleted_request = RequestContext::new().with_old_input(large_deleted);
+        assert_eq!(
+            prepare(&large_deleted_request, 256 * 1024).unwrap_err().kind,
+            ErrorKind::Limit(LimitKind::RequestBytes)
+        );
+
+        let mut deleted = ValueMap::new();
+        for i in 0..128 {
+            deleted.insert(format!("k{i}"), Value::Int(i));
+        }
+        for i in 1..128 {
             deleted.swap_remove(&format!("k{i}"));
         }
         assert_eq!(deleted.len(), 1);
 
         let mut nested_deleted = ValueMap::new();
-        for i in 0..1024 {
+        for i in 0..64 {
             nested_deleted.insert(format!("n{i}"), Value::Int(i));
         }
-        for i in 1..1024 {
+        for i in 1..64 {
             nested_deleted.shift_remove(&format!("n{i}"));
         }
         let mut ctx = ValueMap::new();
         ctx.insert("nested".into(), Value::Map(nested_deleted));
 
-        let request = RequestContext::new()
-            .with_session(reserved)
-            .with_old_input(deleted)
-            .with_context(ctx);
+        #[derive(Debug, PartialEq, Eq)]
+        struct HostTag(&'static str);
 
-        let compacted = prepare(&request, 256).unwrap();
-        assert_eq!(compacted.session.len(), 1);
-        assert!(compacted.session.capacity() <= 8);
+        let request = RequestContext::new()
+            .with_old_input(deleted)
+            .with_context(ctx)
+            .with_context_attachment(HostTag("tenant-42"));
+
+        let compacted = prepare(&request, 256 * 1024).unwrap();
+        assert_eq!(
+            compacted.context_attachment::<HostTag>(),
+            Some(&HostTag("tenant-42"))
+        );
         assert_eq!(compacted.old_input.len(), 1);
         assert!(compacted.old_input.capacity() <= 8);
         assert!(matches!(compacted.old_input.get("k0"), Some(Value::Int(0))));
