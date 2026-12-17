@@ -16,8 +16,8 @@ over the data they are given.
 
 ```toml
 [dependencies]
-oxblade = "0.6"
-oxblade-string = "0.3"
+oxblade = "0.7"
+oxblade-string = "0.4"
 serde_json = "1"
 ```
 
@@ -211,7 +211,7 @@ In a Laravel for Rust application, add the provider with the `laravel` feature. 
 `STRING_BLADE_CACHE_TIMEOUT` and registers one engine over `resources/views`:
 
 ```toml
-oxblade-string = { version = "0.3", features = ["laravel"] }
+oxblade-string = { version = "0.4", features = ["laravel"] }
 ```
 
 ```rust
@@ -229,10 +229,10 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `oxblade-string` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
+| `oxblade-string` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
 <!-- /kit:compatibility -->
 
-The engine is `oxblade` 0.6.
+The engine is `oxblade` 0.7.
 
 <!-- kit:counts -->
 109 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
