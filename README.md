@@ -1,7 +1,7 @@
 # oxblade-string
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxblade-string/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxblade-string/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/oxblade-string?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/oxblade-string) [![docs.rs](https://img.shields.io/docsrs/oxblade-string?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/oxblade-string) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20165%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxblade-string/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxblade-string/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/oxblade-string?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/oxblade-string) [![docs.rs](https://img.shields.io/docsrs/oxblade-string?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/oxblade-string) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20165%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Rust port of [`wpb/string-blade-compiler`](https://github.com/TerrePorter/StringBladeCompiler): render Blade templates from strings and model fields with [oxblade](https://github.com/bowerbird-si/oxblade). Model field rendering follows [`flynsarmy/db-blade-compiler`](https://github.com/Flynsarmy/laravel-db-blade-compiler).
@@ -16,8 +16,8 @@ over the data they are given.
 
 ```toml
 [dependencies]
-oxblade = "0.7"
-oxblade-string = "0.4"
+oxblade = "0.8"
+oxblade-string = "0.5"
 serde_json = "1"
 ```
 
@@ -211,7 +211,7 @@ In a Laravel for Rust application, add the provider with the `laravel` feature. 
 `STRING_BLADE_CACHE_TIMEOUT` and registers one engine over `resources/views`:
 
 ```toml
-oxblade-string = { version = "0.4", features = ["laravel"] }
+oxblade-string = { version = "0.5", features = ["laravel"] }
 ```
 
 ```rust
@@ -229,10 +229,10 @@ See [Laravel](docs/laravel.md) for the configuration it takes.
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `oxblade-string` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
+| `oxblade-string` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
 <!-- /kit:compatibility -->
 
-The engine is `oxblade` 0.7.
+The engine is `oxblade` 0.8.
 
 <!-- kit:counts -->
 109 tests · 165 PHP fixtures · 4 fuzz targets (counted by `kit readme`)

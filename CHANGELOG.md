@@ -6,6 +6,47 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+Requires `oxblade` 0.8 (was 0.7) and `laravel-rust` 0.5 (was 0.4).
+
+### Changed
+
+- **Breaking:** requires `oxblade` 0.8 (was 0.7) and `laravel-rust` 0.5 (was 0.4).
+
+### Added
+
+- A Discord community badge, a "Questions and help" contact in the issue chooser and `SUPPORT.md`.
+- `LICENSES/MIT.txt`. From kit `v0.3.24` on, `oss-check` requires the MIT licence text when `NOTICE` states
+  the MIT licence outside the upstream's section, as it does for the second PHP package this port
+  translates. The crate's `include` list is unchanged, so the file is not packaged.
+
+### Fixed
+
+- The install commands and requirement lines in the README and the guides name the current versions.
+
+### Migration from 0.4
+
+Update your dependencies in `Cargo.toml`.
+
+Before:
+
+```toml
+[dependencies]
+oxblade = "0.7"
+laravel-rust = "0.4"
+oxblade-string = "0.4"
+```
+
+After:
+
+```toml
+[dependencies]
+oxblade = "0.8"
+laravel-rust = "0.5"
+oxblade-string = "0.5"
+```
+
 ## [0.4.0] - 2026-12-17
 
 Requires `oxblade` 0.7 (was 0.6) and `laravel-rust` 0.4 (was 0.3).

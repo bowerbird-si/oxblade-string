@@ -5,8 +5,8 @@ Install oxblade-string and oxblade, build a reusable `StringBlade` engine and re
 ## Install
 
 ```shell
-cargo add oxblade-string@0.3
-cargo add oxblade@0.6
+cargo add oxblade-string@0.5
+cargo add oxblade@0.8
 cargo add serde_json
 ```
 

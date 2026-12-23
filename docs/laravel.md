@@ -7,7 +7,7 @@ Register `StringBladeServiceProvider` in Laravel for Rust and configure cache ti
 Enable the `laravel` feature and add the provider to the application:
 
 ```toml
-oxblade-string = { version = "0.3", features = ["laravel"] }
+oxblade-string = { version = "0.5", features = ["laravel"] }
 ```
 
 ```rust
